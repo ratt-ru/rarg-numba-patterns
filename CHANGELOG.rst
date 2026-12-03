@@ -15,8 +15,8 @@ Added
 
 - ``atomic_lock``, ``lock_int_op`` and ``lock_array_op`` are now exported from
   ``rarg_numba_patterns.concurrency``. ``lock_array_op`` locks or unlocks one cell
-  of an integer array from jitted code, spinning until the cell is free. Use it to
-  guard writes to shared data from ``prange`` loops
+  of an integer array from jitted code, spinning and yielding to the OS until the
+  cell is free
 
 Fixed
 -----

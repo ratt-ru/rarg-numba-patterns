@@ -85,8 +85,12 @@ def _emit_lock_op(context, builder, operation, ptr, lock_type):
 
 @intrinsic(prefer_literal=True)
 def atomic_lock(typingctx, lock_type):
-  """Allocates an integer suitable for use as an atomic lock
-  on the stack and returns a pointer to that integer"""
+  """Create one unlocked lock, from jitted code, and return a pointer to it.
+
+  ``lock_type`` is an integer dtype or type, such as ``np.dtype(np.int32)``. Pass
+  the pointer to ``lock_int_op``. The lock is valid only until the function that
+  created it returns.
+  """
 
   if not isinstance(lock_type, (types.NumberClass, types.DType)):
     raise TypingError(f"{lock_type} is not a NumberClass or DType")
@@ -102,7 +106,13 @@ def atomic_lock(typingctx, lock_type):
 
 @intrinsic(prefer_literal=True)
 def lock_int_op(typingctx, lock: types.CPointer, operation: types.StringLiteral):
-  """Performs an atomic lock/lock on integer located by a pointer"""
+  """Atomically lock or unlock the lock at a pointer, from jitted code.
+
+  ``lock`` is a pointer to an integer, such as one from ``atomic_lock``, and
+  ``operation`` is the literal string ``"lock"`` or ``"unlock"``. ``"lock"`` spins
+  until the lock is free, yielding to the OS between attempts, and then holds it.
+  ``"unlock"`` releases it. Both return ``True``.
+  """
   if not isinstance(operation, types.StringLiteral) or operation.literal_value not in {
     "lock",
     "unlock",
