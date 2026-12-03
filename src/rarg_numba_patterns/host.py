@@ -191,7 +191,8 @@ def _sysctl(name: str) -> int | None:
 def _darwin_caches() -> tuple[int, int, int | None, int | None]:
   """macOS: per performance level on Apple silicon (hw.perflevelN.*), else hw.*.
 
-  Untested: written from the sysctl documentation, not run on a Mac.
+  Runs in CI on Apple silicon, where the tests check only that the sizes are
+  powers of two, not that they match the hardware.
   """
   levels = []
   for n in range(_sysctl("hw.nperflevels") or 0):
