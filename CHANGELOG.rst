@@ -29,7 +29,7 @@ Added
   arrays on the calling function's stack from jitted code, aligned to a given
   number of bytes. Shapes must be compile-time integer literals, and arrays are
   limited to ``STACK_ARRAY_MAX_BYTES``. An array is valid only until the
-  function that created it returns (:pr:`10`)
+  function that created it returns (:pr:`11`)
 
 Changed
 -------
