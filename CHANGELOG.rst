@@ -16,14 +16,14 @@ Added
 - ``atomic_lock``, ``lock_int_op`` and ``lock_array_op`` are now exported from
   ``rarg_numba_patterns.concurrency``. ``lock_array_op`` locks or unlocks one cell
   of an integer array from jitted code, spinning and yielding to the OS until the
-  cell is free
+  cell is free (:pr:`12`)
 
 Fixed
 -----
 
 - ``lock_array_op`` now works on multi-dimensional and non-contiguous lock arrays.
   Before, multi-dimensional arrays failed to compile and strided arrays locked the
-  wrong cell
+  wrong cell (:pr:`12`)
 
 0.0.3
 =====
