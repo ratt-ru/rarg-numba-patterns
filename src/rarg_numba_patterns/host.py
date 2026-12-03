@@ -1,11 +1,11 @@
 """Describe the host CPU that numba kernels specialise on.
 
-A :class:`HostDescription` holds the vector width and data cache sizes of the CPU a
+A :class:`HostDescription` holds the SIMD bytes and data cache sizes of the CPU a
 kernel runs on. Kernels carry it in their configuration as a compile-time literal,
 so they can derive block sizes from it as constants. Because it's part of the
 kernel's type, it's also part of numba's cache key.
 
-- The vector width comes from the CPU features numba compiles for, so it honours
+- SIMD bytes come from the CPU features numba compiles for, so they honour
   ``NUMBA_CPU_FEATURES``, and ``NUMBA_CPU_NAME=generic``, which clears them. Another
   ``NUMBA_CPU_NAME`` on its own keeps the host's features.
 - Cache sizes come from the operating system: sysfs on Linux and ``sysctl`` on
@@ -40,7 +40,7 @@ _MB = 1024 * _KB
 
 @dataclass(frozen=True)
 class HostDescription:
-  """Vector width and data cache sizes of a CPU, in bytes.
+  """SIMD bytes and data cache sizes of a CPU, in bytes.
 
   ``l1d``, ``l2`` and ``l3`` are per-core shares. ``l3_total`` is the whole L3 that a
   single thread can use. ``l3`` and ``l3_total`` are None when the host has no L3,

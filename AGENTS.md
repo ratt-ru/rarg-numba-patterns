@@ -22,8 +22,11 @@ types, and atomic-lock primitives shared across RARG codebases.
   `lower_cast` to native constants), and
   `LiteralStructRef`, a `StructRef` that specialises on its literal-typed fields.
 - [`host.py`](src/rarg_numba_patterns/host.py): `HostDescription` and
-  `detect_host()`, the vector width and power-of-two cache sizes of the CPU a
-  kernel runs on.
+  `detect_host()`, the SIMD bytes and power-of-two cache sizes of the CPU a
+  kernel runs on. SIMD bytes is the widest vector register the instruction set
+  allows, independent of element type; kernels derive their lane count from it.
+  Scalable vector ISAs (ARM SVE, RISC-V V) have no entry, so those hosts report
+  the 16-byte NEON or baseline size.
 - [`kernels.py`](src/rarg_numba_patterns/kernels.py): `KernelConfiguration`, the
   base for a kernel's single compile-time configuration (passed as a `Datum`),
   `configuration()` to read it in an `@overload`, and `threads()` to set numba's
