@@ -25,6 +25,11 @@ Added
   configuration passed as a ``Datum``, with ``configuration()`` to read it in an
   ``@overload`` and ``threads()`` to set numba's thread count around a parallel
   call (:pr:`8`)
+- ``stack_empty``, ``stack_zeros`` and ``stack_full`` allocate NumPy-style
+  arrays on the calling function's stack from jitted code, aligned to a given
+  number of bytes. Shapes must be compile-time integer literals, and arrays are
+  limited to ``STACK_ARRAY_MAX_BYTES``. An array is valid only until the
+  function that created it returns (:pr:`10`)
 
 Changed
 -------
