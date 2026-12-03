@@ -41,7 +41,7 @@ types, and atomic-lock primitives shared across RARG codebases.
   `atomic_lock`, `lock_int_op` and `lock_array_op`, cmpxchg-based spinlocks that
   call the OS yield function (`sched_yield` / `SwitchToThread`). They are
   exported from `rarg_numba_patterns.concurrency`, **not** re-exported from the
-  top-level package, because importing them checks for the OS yield function.
+  top-level package.
 
 ## Conventions
 
