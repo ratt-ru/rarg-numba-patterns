@@ -39,8 +39,9 @@ types, and atomic-lock primitives shared across RARG codebases.
   thread count around a parallel call.
 - [`concurrency/mutex.py`](src/rarg_numba_patterns/concurrency/mutex.py):
   `atomic_lock`, `lock_int_op` and `lock_array_op`, cmpxchg-based spinlocks that
-  call the OS yield function (`sched_yield` / `SwitchToThread`). This module is
-  **not** re-exported from the top-level package.
+  call the OS yield function (`sched_yield` / `SwitchToThread`). They are
+  exported from `rarg_numba_patterns.concurrency`, **not** re-exported from the
+  top-level package, because importing them checks for the OS yield function.
 
 ## Conventions
 

@@ -7,8 +7,6 @@ https://numba.discourse.group/t/phi-node-error-when-creating-a-while-loop-for-an
 import ctypes
 import os
 
-import numba
-import numpy as np
 from llvmlite import ir
 from numba.core import cgutils, types
 from numba.core.errors import RequireLiteralValue, TypingError
@@ -130,7 +128,17 @@ def lock_int_op(typingctx, lock: types.CPointer, operation: types.StringLiteral)
 def lock_array_op(
   typingctx, lock: types.Array, idx: types.UniTuple, operation: types.StringLiteral
 ):
-  """Performs an atomic lock/unlock operation at the given index in an integer array"""
+  """Atomically lock or unlock one cell of an integer array, from jitted code.
+
+  ``lock`` is an integer array of locks, all initially zero (unlocked). ``idx`` is
+  a tuple with one integer per dimension of ``lock``, and ``operation`` is the
+  literal string ``"lock"`` or ``"unlock"``.
+
+  ``"lock"`` spins until the cell is free, yielding to the OS between attempts,
+  and then holds it. ``"unlock"`` releases it. Both return ``True``. Every lock
+  taken must be released by the same thread, and a thread that locks a cell it
+  already holds waits forever.
+  """
   if not isinstance(operation, types.StringLiteral) or operation.literal_value not in {
     "lock",
     "unlock",
@@ -156,42 +164,9 @@ def lock_array_op(
     lock_type, idx_type, _ = signature.args
     lock_array = context.make_array(lock_type)(context, builder, lock)
     native_idx = [builder.extract_value(idx, i) for i in range(len(idx_type))]
-    out_ptr = builder.gep(lock_array.data, native_idx)
+    out_ptr = cgutils.get_item_pointer(
+      context, builder, lock_type, lock_array, native_idx, wraparound=False
+    )
     return _emit_lock_op(context, builder, operation, out_ptr, lock_type)
 
   return sig, codegen
-
-
-if __name__ == "__main__":
-  """Test script"""
-
-  @numba.njit(nogil=True)
-  def lock_index():
-    ll = numba.typed.List()
-    ll.append(atomic_lock(np.dtype(np.uint8)))
-    ll.append(atomic_lock(np.dtype(np.uint8)))
-    ll.append(atomic_lock(np.dtype(np.uint8)))
-    lock_int_op(ll[0], "lock")
-    lock_int_op(ll[0], "unlock")
-
-    return ll
-
-  print(len(lock_index()))
-
-  if True:
-
-    @numba.njit(nogil=True)
-    def lock_index(a, i):
-      return lock_array_op(a, i, "lock")
-
-    @numba.njit(nogil=True)
-    def unlock_index(a, i):
-      return lock_array_op(a, i, "unlock")
-
-    locks = np.full(10, 0, np.int32)
-
-    print(lock_index(locks, (0,)))
-    print(lock_index(locks, (1,)))
-    print(unlock_index(locks, (0,)))
-    print(lock_index(locks, (0,)))
-    print(unlock_index(locks, (1,)))

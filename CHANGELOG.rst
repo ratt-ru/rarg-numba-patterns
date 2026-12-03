@@ -7,6 +7,24 @@ All notable changes to this project will be documented in this file.
 The format is based on `Keep a Changelog <https://keepachangelog.com/en/1.1.0/>`_,
 and this project adheres to `Semantic Versioning <https://semver.org/spec/v2.0.0.html>`_.
 
+Unreleased
+==========
+
+Added
+-----
+
+- ``atomic_lock``, ``lock_int_op`` and ``lock_array_op`` are now exported from
+  ``rarg_numba_patterns.concurrency``. ``lock_array_op`` locks or unlocks one cell
+  of an integer array from jitted code, spinning until the cell is free. Use it to
+  guard writes to shared data from ``prange`` loops
+
+Fixed
+-----
+
+- ``lock_array_op`` now works on multi-dimensional and non-contiguous lock arrays.
+  Before, multi-dimensional arrays failed to compile and strided arrays locked the
+  wrong cell
+
 0.0.3
 =====
 
