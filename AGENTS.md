@@ -53,9 +53,12 @@ gotchas; follow them:
 - Test modules that put `assert` inside `@njit` functions carry a
   `PYTEST_DONT_REWRITE` docstring so pytest doesn't rewrite asserts inside numba
   code (see [`test_pointers.py`](tests/test_pointers.py)).
-- A cached `@njit` function that calls `numba.get_thread_id()` outside a
-  `prange` segfaults when loaded from cache, since nothing has launched the
-  threading layer (numba 0.68.1). Only call it inside parallel regions.
+- Call `numba.get_thread_id()` only from functions compiled with
+  `parallel=True`. A cached function without `parallel=True` that calls it
+  segfaults when it is loaded from cache, unless something in the process has
+  already started the threading layer (numba 0.68.1, every threading layer).
+  Loading a cached `parallel=True` function starts the threading layer, so the
+  call is safe anywhere in its body, inside a `prange` or not.
 - Numba cache-debugging env vars must be set **before** numba is imported (see
   `_init_numba_cache_debugging_with_capture` in [`conftest.py`](tests/conftest.py)).
 
