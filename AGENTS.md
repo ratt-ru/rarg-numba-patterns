@@ -74,7 +74,7 @@ gotchas; follow them:
 Use `uv` to interact with this package.
 
 - Install: `uv sync`
-- Test: `uv run --group test pytest tests/`
+- Test: `uv run --group dev pytest tests/`
 - Pre-commit hooks (ruff, mypy and file hygiene) gate commits; run them before
   proposing a change as done: `uv run --group dev pre-commit run -a`
 - Versioning: tbump (never hand-edit version strings; they live in
