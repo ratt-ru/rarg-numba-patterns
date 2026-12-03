@@ -21,6 +21,16 @@ types, and atomic-lock primitives shared across RARG codebases.
   `IntegerDatumLiteral`, `FloatDatumLiteral` and `StringDatumLiteral`, with
   `lower_cast` to native constants), and
   `LiteralStructRef`, a `StructRef` that specialises on its literal-typed fields.
+- [`host.py`](src/rarg_numba_patterns/host.py): `HostDescription` and
+  `detect_host()`, the SIMD bytes and power-of-two cache sizes of the CPU a
+  kernel runs on. SIMD bytes is the widest vector register the instruction set
+  allows, independent of element type; kernels derive their lane count from it.
+  Scalable vector ISAs (ARM SVE, RISC-V V) have no entry, so those hosts report
+  the 16-byte NEON or baseline size.
+- [`kernels.py`](src/rarg_numba_patterns/kernels.py): `KernelConfiguration`, the
+  base for a kernel's single compile-time configuration (passed as a `Datum`),
+  `configuration()` to read it in an `@overload`, and `threads()` to set numba's
+  thread count around a parallel call.
 - [`concurrency/mutex.py`](src/rarg_numba_patterns/concurrency/mutex.py):
   `atomic_lock`, `lock_int_op` and `lock_array_op`, cmpxchg-based spinlocks that
   call the OS yield function (`sched_yield` / `SwitchToThread`). This module is
@@ -43,6 +53,12 @@ gotchas; follow them:
 - Test modules that put `assert` inside `@njit` functions carry a
   `PYTEST_DONT_REWRITE` docstring so pytest doesn't rewrite asserts inside numba
   code (see [`test_pointers.py`](tests/test_pointers.py)).
+- Call `numba.get_thread_id()` only from functions compiled with
+  `parallel=True`. A cached function without `parallel=True` that calls it
+  segfaults when it is loaded from cache, unless something in the process has
+  already started the threading layer (numba 0.68.1, every threading layer).
+  Loading a cached `parallel=True` function starts the threading layer, so the
+  call is safe anywhere in its body, inside a `prange` or not.
 - Numba cache-debugging env vars must be set **before** numba is imported (see
   `_init_numba_cache_debugging_with_capture` in [`conftest.py`](tests/conftest.py)).
 
