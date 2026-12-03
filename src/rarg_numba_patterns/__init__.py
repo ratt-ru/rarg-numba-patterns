@@ -1,5 +1,11 @@
 """General-purpose numba intrinsics and literals patterns"""
 
+from rarg_numba_patterns.allocate import (
+  STACK_ARRAY_MAX_BYTES,
+  stack_empty,
+  stack_full,
+  stack_zeros,
+)
 from rarg_numba_patterns.host import HostDescription, detect_host
 from rarg_numba_patterns.intrinsics import (
   accumulate_data,
@@ -27,6 +33,7 @@ from rarg_numba_patterns.literals import (
 )
 
 __all__ = [
+  "STACK_ARRAY_MAX_BYTES",
   "BooleanDatumLiteral",
   "Datum",
   "DatumLiteral",
@@ -49,6 +56,9 @@ __all__ = [
   "overload_atomic_rmw",
   "overload_field_ptr",
   "overload_item_ptr",
+  "stack_empty",
+  "stack_full",
+  "stack_zeros",
   "store_data",
   "threads",
 ]

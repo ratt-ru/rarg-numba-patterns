@@ -21,6 +21,12 @@ types, and atomic-lock primitives shared across RARG codebases.
   `IntegerDatumLiteral`, `FloatDatumLiteral` and `StringDatumLiteral`, with
   `lower_cast` to native constants), and
   `LiteralStructRef`, a `StructRef` that specialises on its literal-typed fields.
+- [`allocate.py`](src/rarg_numba_patterns/allocate.py): `stack_empty`,
+  `stack_zeros` and `stack_full`, NumPy-style arrays whose storage is a
+  fixed-size, aligned alloca in the calling function's entry block. Shapes must
+  be integer literals, up to `STACK_ARRAY_MAX_BYTES`. Each is an
+  `inline="always"` overload over an `@intrinsic`, so the alloca lands in the
+  caller's frame; keep it that way.
 - [`host.py`](src/rarg_numba_patterns/host.py): `HostDescription` and
   `detect_host()`, the SIMD bytes and power-of-two cache sizes of the CPU a
   kernel runs on. SIMD bytes is the widest vector register the instruction set
