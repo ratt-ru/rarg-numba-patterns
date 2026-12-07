@@ -42,6 +42,9 @@ from rarg_numba_patterns._jit import jit_only
 
 __all__ = ["SINCOS_THRESHOLD_F32", "SINCOS_THRESHOLD_F64", "sincos"]
 
+# Each threshold is where the Cody–Waite reduction stops being exact: beyond it,
+# k * part of pi/2 rounds and the 1 ULP bound fails, so sincos returns NaN. The
+# split, and why it was chosen, is in FORMATS in scripts/gen_sincos_coeffs.py.
 SINCOS_THRESHOLD_F64: float = _sincos_coeffs.FLOAT64["threshold"]
 """The largest float64 ``|x|`` that :func:`sincos` supports."""
 

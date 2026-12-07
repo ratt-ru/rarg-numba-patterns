@@ -61,6 +61,23 @@ class FloatFormat:
   """The fitted polynomials' relative error must be at most ``2**-target_bits``."""
 
 
+# kbits sets each format's threshold, about 2**kbits * pi/2, and trades range for
+# precision. All but the last of the pi/2 parts get mant - kbits bits, so a larger
+# kbits leaves fewer bits of pi/2 to absorb the cancellation in x - k*pi/2 next to
+# a multiple of pi/2.
+#
+# FLOAT64: kbits = 20 gives 33-bit parts and |x| < ~1.65e6. That's the split and
+# cut-off of fdlibm's medium-range reduction (FreeBSD msun, e_rem_pio2.c), which
+# switches to Payne–Hanek above it; sincos returns NaN there instead. Four parts
+# carry pi/2 to 3*33 + 53 = 152 bits. The worst cancellation below the threshold
+# is ~73 bits, at x = 321307.9594422229. tests/test_sincos.py finds the hardest
+# cases exactly and checks them.
+#
+# FLOAT32: kbits = 12, by analogy with FLOAT64; there's no library precedent,
+# because float32 libms usually reduce in float64. It gives 12-bit parts,
+# |x| < ~6.4e3 (about 1024 turns) and pi/2 to 3*12 + 24 = 60 bits. Near the
+# threshold a float32 resolves x only to ~5e-4 rad anyway.
+# scripts/check_sincos_f32_exhaustive.py checks every float32 up to it.
 FORMATS = (
   FloatFormat("FLOAT64", mant=53, kbits=20, parts=4, target_bits=57),
   FloatFormat("FLOAT32", mant=24, kbits=12, parts=4, target_bits=28),
@@ -201,9 +218,14 @@ def cody_waite(fmt: FloatFormat) -> list[mpf]:
 
 
 def threshold(fmt: FloatFormat) -> mpf:
-  """The largest ``|x|`` whose quadrant count ``round(x * 2/pi)`` is below 2**kbits.
+  """The largest ``|x|`` that sincos supports for ``fmt``.
 
-  Rounding ``x * 2/pi`` can push k up by one, so stay a whole quadrant clear.
+  That's the largest float no greater than ``(2**kbits - 1) * pi/2``, so the
+  quadrant count ``k = round(x * 2/pi)`` stays below ``2**kbits`` and every
+  ``k * part`` of pi/2 is exact. Beyond it the products round, and the reduction's
+  error grows with k past the 1 ULP bound, so sincos returns NaN rather than a
+  quietly wrong value. The limit stays one quadrant short of ``2**kbits`` because
+  rounding in ``x * 2/pi`` can make k one more than the true count.
   """
   limit = (2**fmt.kbits - 1) * mpmath.pi / 2
   with mpmath.workprec(fmt.mant):
