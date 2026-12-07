@@ -7,7 +7,7 @@ name = "rarg-numba-patterns"
 version = "0.0.4"
 description = "General-purpose numba intrinsics and literals patterns"
 readme = "README.md"
-requires-python = ">=3.10, <3.15"
+requires-python = ">=3.10, <4.0"
 license = "BSD-3-Clause"
 authors = [{ name = "Simon Perkins", email = "simon.perkins@gmail.com" }]
 dependencies = [
