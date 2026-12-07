@@ -117,9 +117,12 @@ def _build(dtype: type[np.floating], constants: dict[str, Any]):
   one, half = T(1), T(0.5)
 
   def impl(x):
-    # NaN fails both comparisons and becomes lo; it's restored at the end.
-    xc = x if x > lo else lo
-    xc = xc if xc < hi else hi
+    # Selects, not min and max: NaN fails both comparisons and becomes lo, and
+    # it's restored at the end.
+    above_lo = x > lo
+    xc = x if above_lo else lo
+    below_hi = xc < hi
+    xc = xc if below_hi else hi
 
     # x = k * ln2 + (r + rl)
     k = strict_sub(strict_add(strict_mul(xc, log2e), magic), magic)
@@ -146,7 +149,7 @@ def _build(dtype: type[np.floating], constants: dict[str, Any]):
     e2 = strict_sub(hz, strict_sub(w2, w1))
     tail = strict_add(strict_add(e1, e2), half * zl + r * z * poly(r) + rl * w2)
     y = _scale(strict_add(w2, tail), k)
-    return x if x != x else y
+    return x if np.isnan(x) else y
 
   return impl
 

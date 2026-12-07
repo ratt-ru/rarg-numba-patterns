@@ -110,9 +110,7 @@ def _assert_within_one_ulp(kernel, x):
 def test_exp_is_within_one_ulp_across_the_range(kernel, dtype):
   rng = np.random.default_rng(42)
   lo, hi = _finite_range(dtype)
-  x = np.concatenate(
-    [rng.uniform(lo, hi, 4000), rng.uniform(-4.0, 4.0, 4000)]
-  )
+  x = np.concatenate([rng.uniform(lo, hi, 4000), rng.uniform(-4.0, 4.0, 4000)])
   _assert_within_one_ulp(kernel, x.astype(dtype))
 
 
@@ -180,21 +178,21 @@ def test_exp_is_within_one_ulp_where_results_turn_subnormal_and_vanish(kernel, d
 
 
 @pytest.mark.parametrize("dtype", DTYPES)
-def test_exp_overflows_to_inf(dtype):
+def test_exp_overflows_to_inf(kernel, dtype):
   finfo = np.finfo(dtype)
   _, hi = _finite_range(dtype)
   beyond = np.nextafter(hi, dtype(np.inf))
   x = np.array([np.nextafter(beyond, dtype(np.inf)), 2 * hi, 1e4, finfo.max], dtype)
-  assert (_exp_array(x) == np.inf).all()
+  assert (kernel(x) == np.inf).all()
 
 
 @pytest.mark.parametrize("dtype", DTYPES)
-def test_exp_underflows_to_zero_far_below_the_range(dtype):
+def test_exp_underflows_to_zero_far_below_the_range(kernel, dtype):
   finfo = np.finfo(dtype)
   lo, _ = _finite_range(dtype)
   huge = 1e300 if dtype is np.float64 else 1e30
   x = np.array([2 * lo, -1e4, -huge, -finfo.max], dtype)
-  y = _exp_array(x)
+  y = kernel(x)
   assert np.array_equal(y, np.zeros_like(y)) and not np.signbit(y).any()
 
 

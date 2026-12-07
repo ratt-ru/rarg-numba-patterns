@@ -71,7 +71,7 @@ FORMATS = (
 )
 
 R_MARGIN = mpf(2) ** -10
-"""Relative margin on ln2/2: rounding in ``x * log2e`` can leave |r| a little over it."""
+"""Relative margin on ln2/2: rounding in ``x * log2e`` can leave |r| just over it."""
 
 
 def _exp_tail(r: mpf) -> mpf:
