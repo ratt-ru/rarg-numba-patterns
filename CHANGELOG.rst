@@ -19,7 +19,8 @@ Added
   ``|x| <= SINCOS_THRESHOLD_F64`` (about 1.6e6) for float64 and
   ``|x| <= SINCOS_THRESHOLD_F32`` (about 6.4e3) for float32: reduce larger
   arguments first. Beyond the threshold, and for infinities and NaN, both results
-  are NaN, except in ``fastmath=True`` functions, where they are unspecified.
+  are NaN, except in ``fastmath=True`` functions, where they are unspecified
+  (:pr:`14`)
 
 0.0.4
 =====
