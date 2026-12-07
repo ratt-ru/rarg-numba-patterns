@@ -31,8 +31,15 @@ from rarg_numba_patterns.literals import (
   StringDatumLiteral,
   is_datum_literal,
 )
+from rarg_numba_patterns.sincos import (
+  SINCOS_THRESHOLD_F32,
+  SINCOS_THRESHOLD_F64,
+  sincos,
+)
 
 __all__ = [
+  "SINCOS_THRESHOLD_F32",
+  "SINCOS_THRESHOLD_F64",
   "STACK_ARRAY_MAX_BYTES",
   "BooleanDatumLiteral",
   "Datum",
@@ -56,6 +63,7 @@ __all__ = [
   "overload_atomic_rmw",
   "overload_field_ptr",
   "overload_item_ptr",
+  "sincos",
   "stack_empty",
   "stack_full",
   "stack_zeros",

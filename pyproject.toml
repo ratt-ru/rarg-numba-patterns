@@ -20,7 +20,7 @@ Homepage = "https://github.com/ratt-ru/rarg-numba-patterns"
 Repository = "https://github.com/ratt-ru/rarg-numba-patterns"
 
 [dependency-groups]
-dev = ["pre-commit", "mypy", "pytest", "ruff", "tbump"]
+dev = ["mpmath", "pre-commit", "mypy", "pytest", "ruff", "tbump"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/rarg_numba_patterns"]
