@@ -10,6 +10,9 @@ and this project adheres to `Semantic Versioning <https://semver.org/spec/v2.0.0
 Unreleased
 ==========
 
+0.0.6
+=====
+
 Added
 -----
 
@@ -20,7 +23,8 @@ Added
   however far out ``x`` is. Subnormal results are rounded twice, so they are less
   accurate than normal ones, though still within 1 ULP, and they may flush to zero.
   ``exp(nan)`` is NaN, ``exp(-inf)`` is 0 and ``exp(inf)`` is inf, except in
-  ``fastmath=True`` functions, where non-finite arguments give unspecified results.
+  ``fastmath=True`` functions, where non-finite arguments give unspecified results
+  (:pr:`16`)
 
 0.0.5
 =====
