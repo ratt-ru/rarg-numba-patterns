@@ -1,0 +1,267 @@
+"""Generate the constants behind ``rarg_numba_patterns.sincos``.
+
+Writes ``src/rarg_numba_patterns/_sincos_coeffs.py``. Run it from the repo root:
+
+  uv run --group dev python scripts/gen_sincos_coeffs.py
+
+For each float type it emits:
+
+- ``PIO2``: pi/2 split into Cody–Waite parts. Every part but the last has
+  ``mant - KBITS`` significant bits, so ``k * part`` is exact for ``|k| < 2**KBITS``.
+- ``THRESHOLD``: the largest supported ``|x|``, which keeps ``|k| < 2**KBITS``.
+- ``SIN`` and ``COS``: minimax coefficients, in ascending powers of z = r**2, for
+  ``sin(r) = r + r**3 * SIN(z)`` and ``cos(r) = 1 - z/2 + z**2 * COS(z)`` on
+  ``|r| <= pi/4`` (plus a small margin). The fit minimises relative error in sin(r)
+  and cos(r), and the degree is the smallest whose rounded coefficients reach the
+  target error.
+
+The output depends only on mpmath arithmetic at a fixed precision, so it is
+reproducible byte for byte.
+"""
+
+from __future__ import annotations
+
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+import mpmath
+from mpmath import mpf
+
+OUTPUT = (
+  Path(__file__).resolve().parent.parent
+  / "src"
+  / "rarg_numba_patterns"
+  / "_sincos_coeffs.py"
+)
+
+DPS = 60
+"""Decimal digits of working precision for every mpmath computation."""
+
+GRID = 2000
+"""Points in the dense grid on which the Remez exchange looks for extrema."""
+
+MAX_DEGREE = 12
+
+
+@dataclass(frozen=True)
+class FloatFormat:
+  name: str
+  mant: int
+  """Significand bits, including the implicit bit."""
+  kbits: int
+  """``|k| < 2**kbits`` bounds the quadrant count of a supported argument."""
+  parts: int
+  """The number of Cody–Waite parts of pi/2."""
+  target_bits: int
+  """The fitted polynomials' relative error must be at most ``2**-target_bits``."""
+
+
+FORMATS = (
+  FloatFormat("F64", mant=53, kbits=20, parts=4, target_bits=57),
+  FloatFormat("F32", mant=24, kbits=12, parts=4, target_bits=28),
+)
+
+R_MARGIN = mpf(2) ** -10
+"""Relative margin on pi/4: rounding in ``x * 2/pi`` can leave |r| a little over it."""
+
+
+def round_to(x: mpf, bits: int) -> mpf:
+  """Round ``x`` to ``bits`` significant bits, to nearest."""
+  with mpmath.workprec(bits):
+    return +x
+
+
+def _sin_tail(z: mpf) -> mpf:
+  """``(sin(r) - r) / r**3`` for ``z = r**2``."""
+  if z == 0:
+    return mpf(-1) / 6
+  r = mpmath.sqrt(z)
+  return (mpmath.sin(r) - r) / (r * z)
+
+
+def _sin_weight(z: mpf) -> mpf:
+  r = mpmath.sqrt(z)
+  return r * z / mpmath.sin(r)
+
+
+def _cos_tail(z: mpf) -> mpf:
+  """``(cos(r) - 1 + r**2/2) / r**4`` for ``z = r**2``."""
+  if z == 0:
+    return mpf(1) / 24
+  return (mpmath.cos(mpmath.sqrt(z)) - 1 + z / 2) / (z * z)
+
+
+def _cos_weight(z: mpf) -> mpf:
+  return z * z / mpmath.cos(mpmath.sqrt(z))
+
+
+def _horner(coeffs: list[mpf], z: mpf) -> mpf:
+  acc = mpf(0)
+  for c in reversed(coeffs):
+    acc = acc * z + c
+  return acc
+
+
+def _chebyshev_points(a: mpf, b: mpf, n: int) -> list[mpf]:
+  """``n`` Chebyshev extrema on ``[a, b]``, ascending, endpoints included."""
+  return [
+    (a + b) / 2 - (b - a) / 2 * mpmath.cos(mpmath.pi * i / (n - 1)) for i in range(n)
+  ]
+
+
+def remez(f, w, a: mpf, b: mpf, degree: int) -> tuple[list[mpf], mpf]:
+  """Minimise ``max |w(z) * (f(z) - p(z))|`` over ``[a, b]``, ``p`` of ``degree``.
+
+  Returns the coefficients of ``p`` in ascending powers and the max weighted error.
+  """
+  grid = _chebyshev_points(a, b, GRID)
+  fg = [f(z) for z in grid]
+  wg = [w(z) for z in grid]
+  m = degree + 2
+  ref = [round(i * (GRID - 1) / (m - 1)) for i in range(m)]
+
+  coeffs: list[mpf] = []
+  for _ in range(50):
+    # p(z_i) + (-1)**i * E / w(z_i) = f(z_i), solved for the coefficients and E.
+    A = mpmath.matrix(m, m)
+    rhs = mpmath.matrix(m, 1)
+    for row, i in enumerate(ref):
+      for j in range(degree + 1):
+        A[row, j] = grid[i] ** j
+      A[row, degree + 1] = (-1) ** row / wg[i]
+      rhs[row] = fg[i]
+    sol = mpmath.lu_solve(A, rhs)
+    coeffs = [sol[j] for j in range(degree + 1)]
+    err = [wg[i] * (fg[i] - _horner(coeffs, grid[i])) for i in range(GRID)]
+
+    # The new reference: the largest |error| in each run of constant sign, then
+    # the m consecutive runs whose smallest extremum is largest.
+    runs: list[int] = []
+    for i, e in enumerate(err):
+      if runs and (e > 0) == (err[runs[-1]] > 0):
+        if abs(e) > abs(err[runs[-1]]):
+          runs[-1] = i
+      else:
+        runs.append(i)
+    if len(runs) < m:
+      break
+    best = max(
+      range(len(runs) - m + 1),
+      key=lambda s: min(abs(err[i]) for i in runs[s : s + m]),
+    )
+    new_ref = runs[best : best + m]
+    emax = max(abs(e) for e in err)
+    emin = min(abs(err[i]) for i in new_ref)
+    if new_ref == ref or emax - emin <= emax * mpf(10) ** -6:
+      break
+    ref = new_ref
+
+  return coeffs, max(abs(e) for e in err)
+
+
+def _weighted_error(f, w, coeffs: list[mpf], a: mpf, b: mpf) -> mpf:
+  return max(
+    abs(w(z) * (f(z) - _horner(coeffs, z))) for z in _chebyshev_points(a, b, GRID)
+  )
+
+
+def fit(f, w, fmt: FloatFormat) -> tuple[list[mpf], mpf]:
+  """The lowest-degree fit whose coefficients, rounded to ``fmt``, meet its target.
+
+  Returns the rounded coefficients and their max weighted error.
+  """
+  r_max = mpmath.pi / 4 * (1 + R_MARGIN)
+  # The weights vanish at z = 0, so start the interval just above it.
+  a, b = r_max**2 * mpf(2) ** -40, r_max**2
+  target = mpf(2) ** -fmt.target_bits
+  for degree in range(MAX_DEGREE + 1):
+    coeffs, _ = remez(f, w, a, b, degree)
+    rounded = [round_to(c, fmt.mant) for c in coeffs]
+    error = _weighted_error(f, w, rounded, a, b)
+    if error <= target:
+      return rounded, error
+  raise RuntimeError(f"no fit of degree <= {MAX_DEGREE} reaches 2**-{fmt.target_bits}")
+
+
+def cody_waite(fmt: FloatFormat) -> list[mpf]:
+  """pi/2 split into ``fmt.parts`` parts, each exact when multiplied by ``k``."""
+  bits = fmt.mant - fmt.kbits
+  parts = []
+  remainder = mpmath.pi / 2
+  for i in range(fmt.parts):
+    part = round_to(remainder, fmt.mant if i == fmt.parts - 1 else bits)
+    parts.append(part)
+    remainder -= part
+  return parts
+
+
+def threshold(fmt: FloatFormat) -> mpf:
+  """The largest ``|x|`` whose quadrant count ``round(x * 2/pi)`` is below 2**kbits.
+
+  Rounding ``x * 2/pi`` can push k up by one, so stay a whole quadrant clear.
+  """
+  limit = (2**fmt.kbits - 1) * mpmath.pi / 2
+  with mpmath.workprec(fmt.mant):
+    return mpmath.mpf(limit, rounding="d")
+
+
+def _literal(x: mpf) -> str:
+  """``x``, a value of a binary float format no wider than float64, as source."""
+  value = float(x)
+  assert mpf(value) == x, f"{x} isn't a float64"
+  return repr(value)
+
+
+def _tuple(values: list[mpf]) -> str:
+  return "(\n" + "".join(f"  {_literal(v)},\n" for v in values) + ")"
+
+
+def _log2(x: mpf) -> str:
+  return f"{float(mpmath.log(x, 2)):.1f}"
+
+
+def generate() -> str:
+  """The source of the generated constants module."""
+  out = [
+    '"""Constants for ``rarg_numba_patterns.sincos``.',
+    "",
+    "Generated by scripts/gen_sincos_coeffs.py. Do not edit. Regenerate with:",
+    "",
+    "  uv run --group dev python scripts/gen_sincos_coeffs.py",
+    '"""',
+    "",
+  ]
+  with mpmath.workdps(DPS):
+    for fmt in FORMATS:
+      sin_coeffs, sin_err = fit(_sin_tail, _sin_weight, fmt)
+      cos_coeffs, cos_err = fit(_cos_tail, _cos_weight, fmt)
+      two_over_pi = round_to(2 / mpmath.pi, fmt.mant)
+      n = fmt.name
+      out += [
+        f"# {n}: Cody–Waite reduction for |k| < 2**{fmt.kbits}.",
+        f"{n}_TWO_OVER_PI = {_literal(two_over_pi)}",
+        f"{n}_PIO2 = {_tuple(cody_waite(fmt))}",
+        f"{n}_THRESHOLD = {_literal(threshold(fmt))}",
+        "",
+        f"# {n}: sin(r) = r + r**3 * SIN(r**2), relative error 2**{_log2(sin_err)}.",
+        f"{n}_SIN = {_tuple(sin_coeffs)}",
+        "",
+        (
+          f"# {n}: cos(r) = 1 - r**2/2 + r**4 * COS(r**2), relative error "
+          f"2**{_log2(cos_err)}."
+        ),
+        f"{n}_COS = {_tuple(cos_coeffs)}",
+        "",
+      ]
+  return "\n".join(out).rstrip("\n") + "\n"
+
+
+def main() -> int:
+  OUTPUT.write_text(generate())
+  print(f"wrote {OUTPUT}")
+  return 0
+
+
+if __name__ == "__main__":
+  sys.exit(main())

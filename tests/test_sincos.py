@@ -1,0 +1,151 @@
+"""Accuracy and behaviour of ``sincos``.
+
+Errors are measured in ULPs against an mpmath ground truth, never against NumPy:
+NumPy's sin and cos are themselves approximations (SVML or the platform libm).
+"""
+
+import re
+
+import mpmath
+import numba
+import numpy as np
+import pytest
+from numba import njit
+from numba.core.errors import TypingError
+
+from rarg_numba_patterns import SINCOS_THRESHOLD_F32, SINCOS_THRESHOLD_F64, sincos
+
+DTYPES = [np.float32, np.float64]
+THRESHOLDS = {np.float32: SINCOS_THRESHOLD_F32, np.float64: SINCOS_THRESHOLD_F64}
+
+
+def _sincos_loop(x):
+  s = np.empty_like(x)
+  c = np.empty_like(x)
+  for i in range(x.size):
+    s[i], c[i] = sincos(x[i])
+  return s, c
+
+
+_sincos_array = njit(_sincos_loop)
+_sincos_array_fastmath = njit(fastmath=True)(_sincos_loop)
+
+
+@pytest.fixture(params=["ieee", "fastmath"])
+def kernel(request):
+  """The array loop, compiled for an IEEE caller and for a ``fastmath=True`` one."""
+  return _sincos_array_fastmath if request.param == "fastmath" else _sincos_array
+
+
+def _ulp_errors(x, computed, fn):
+  """The error of each ``computed[i]`` against ``fn(x[i])``, in ULPs."""
+  finfo = np.finfo(x.dtype)
+  min_ulp = mpmath.mpf(float(finfo.smallest_subnormal))
+  errors = np.empty(x.size)
+  with mpmath.workdps(50):
+    for i, (xi, ci) in enumerate(zip(x.tolist(), computed.tolist())):
+      exact = fn(mpmath.mpf(xi))
+      if exact == 0:
+        errors[i] = 0.0 if ci == 0 else np.inf
+        continue
+      _, exp = mpmath.frexp(exact)
+      ulp = max(mpmath.ldexp(1, exp - finfo.nmant - 1), min_ulp)
+      errors[i] = float(abs(mpmath.mpf(ci) - exact) / ulp)
+  return errors
+
+
+def _assert_within_one_ulp(kernel, x):
+  s, c = kernel(x)
+  assert s.dtype == x.dtype and c.dtype == x.dtype
+  assert _ulp_errors(x, s, mpmath.sin).max() <= 1.0
+  assert _ulp_errors(x, c, mpmath.cos).max() <= 1.0
+
+
+@pytest.mark.parametrize("dtype", DTYPES)
+def test_sincos_is_within_one_ulp_across_the_supported_range(kernel, dtype):
+  rng = np.random.default_rng(42)
+  threshold = THRESHOLDS[dtype]
+  x = np.concatenate(
+    [rng.uniform(-threshold, threshold, 4000), rng.uniform(-4.0, 4.0, 4000)]
+  )
+  _assert_within_one_ulp(kernel, x.astype(dtype))
+
+
+@pytest.mark.parametrize("dtype", DTYPES)
+def test_sincos_is_within_one_ulp_next_to_multiples_of_half_pi(kernel, dtype):
+  # x - k*pi/2 cancels hardest for the floats either side of k*pi/2.
+  rng = np.random.default_rng(7)
+  kmax = int(THRESHOLDS[dtype] / (np.pi / 2))
+  ks = np.concatenate([np.arange(1, 65), rng.integers(65, kmax + 1, 1000)])
+  with mpmath.workdps(50):
+    nearest = np.array([float(k * mpmath.pi / 2) for k in ks]).astype(dtype)
+  nearest = np.concatenate([nearest, -nearest])
+  x = np.concatenate(
+    [nearest, np.nextafter(nearest, dtype(np.inf)), np.nextafter(nearest, -np.inf)]
+  )
+  _assert_within_one_ulp(kernel, x)
+
+
+@pytest.mark.parametrize("dtype", DTYPES)
+def test_sincos_is_within_one_ulp_for_tiny_and_subnormal_arguments(kernel, dtype):
+  finfo = np.finfo(dtype)
+  rng = np.random.default_rng(3)
+  log_tiny = np.log(float(finfo.smallest_normal))
+  x = np.concatenate(
+    [
+      np.exp(rng.uniform(log_tiny, 0.0, 2000)),
+      [finfo.smallest_subnormal, finfo.smallest_normal, finfo.smallest_normal / 3],
+    ]
+  ).astype(dtype)
+  _assert_within_one_ulp(kernel, np.concatenate([x, -x]))
+
+
+@pytest.mark.parametrize("dtype", DTYPES)
+def test_sincos_is_within_one_ulp_up_to_the_threshold(kernel, dtype):
+  threshold = dtype(THRESHOLDS[dtype])
+  steps = [np.array([threshold, -threshold], dtype)]
+  for _ in range(100):
+    steps.append(np.nextafter(steps[-1], dtype(0)))
+  _assert_within_one_ulp(kernel, np.concatenate(steps))
+
+
+@pytest.mark.parametrize("dtype", DTYPES)
+def test_sincos_keeps_the_sign_of_zero(dtype):
+  s, c = _sincos_array(np.array([0.0, -0.0], dtype))
+  assert np.array_equal(np.signbit(s), [False, True])
+  assert np.array_equal(c, [1.0, 1.0])
+
+
+@pytest.mark.parametrize("dtype", DTYPES)
+def test_sincos_is_nan_beyond_the_threshold_and_for_non_finite_arguments(dtype):
+  threshold = dtype(THRESHOLDS[dtype])
+  beyond = np.nextafter(threshold, dtype(np.inf))
+  finfo = np.finfo(dtype)
+  x = np.array(
+    [beyond, -beyond, 2 * threshold, finfo.max, np.inf, -np.inf, np.nan], dtype
+  )
+  s, c = _sincos_array(x)
+  assert np.isnan(s).all() and np.isnan(c).all()
+
+
+@pytest.mark.parametrize("arg", [1, np.complex128(1.0)])
+def test_sincos_rejects_non_float_arguments(arg):
+  @njit
+  def call(x):
+    return sincos(x)
+
+  with pytest.raises(TypingError, match="float32 or float64"):
+    call(arg)
+
+
+@pytest.mark.parametrize(
+  "dtype, llvm_type", [(np.float32, "float"), (np.float64, "double")]
+)
+def test_a_loop_calling_sincos_vectorises(kernel, dtype, llvm_type):
+  x = np.linspace(-10.0, 10.0, 64, dtype=dtype)
+  kernel(x)
+  (signature,) = [
+    sig for sig in kernel.signatures if sig[0].dtype == numba.from_dtype(dtype)
+  ]
+  llvm = kernel.inspect_llvm(signature)
+  assert re.search(rf"fmul (\w+ )*<\d+ x {llvm_type}>", llvm)

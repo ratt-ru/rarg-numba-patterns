@@ -7,6 +7,19 @@ All notable changes to this project will be documented in this file.
 The format is based on `Keep a Changelog <https://keepachangelog.com/en/1.1.0/>`_,
 and this project adheres to `Semantic Versioning <https://semver.org/spec/v2.0.0.html>`_.
 
+Unreleased
+==========
+
+Added
+-----
+
+- ``sincos(x)`` returns ``(sin(x), cos(x))`` for a float32 or float64 scalar in
+  jitted code. A loop that calls it vectorises, and each result is within 1 ULP of
+  the exact value, including in ``fastmath=True`` functions. It supports
+  ``|x| <= SINCOS_THRESHOLD_F64`` (about 1.6e6) for float64 and
+  ``|x| <= SINCOS_THRESHOLD_F32`` (about 6.4e3) for float32. Beyond that, and for
+  infinities and NaN, both results are NaN: reduce larger arguments first
+
 0.0.4
 =====
 
