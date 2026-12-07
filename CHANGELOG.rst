@@ -22,6 +22,12 @@ Added
   are NaN, except in ``fastmath=True`` functions, where they are unspecified
   (:pr:`14`)
 
+Changed
+-------
+
+- ``requires-python`` now caps Python at ``<4.0`` instead of ``<3.15``, so the
+  package installs on Python 3.15, which numba 0.68.1 supports (:pr:`15`)
+
 0.0.4
 =====
 
