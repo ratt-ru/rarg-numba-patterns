@@ -4,6 +4,8 @@ Errors are measured in ULPs against an mpmath ground truth, never against NumPy:
 NumPy's sin and cos are themselves approximations (SVML or the platform libm).
 """
 
+import heapq
+import math
 import re
 
 import numba
@@ -85,6 +87,39 @@ def test_sincos_is_within_one_ulp_next_to_multiples_of_half_pi(kernel, dtype):
     [nearest, np.nextafter(nearest, dtype(np.inf)), np.nextafter(nearest, -np.inf)]
   )
   _assert_within_one_ulp(kernel, x)
+
+
+def _closest_to_multiples_of_half_pi(dtype, n):
+  """The ``n`` floats up to the threshold closest to a multiple of pi/2, ranked
+  by ``|x - k*pi/2|`` and by ``|x - k*pi/2| / x``.
+
+  The search is exact: for every k it finds the float nearest k*pi/2 in integer
+  arithmetic, with pi/2 to 256 bits.
+  """
+  bits = 256
+  mant = np.finfo(dtype).nmant + 1
+  with mpmath.workprec(bits + 64):
+    pio2 = int(mpmath.nint(mpmath.pi / 2 * mpmath.mpf(2) ** bits))
+  absolute: list[tuple[int, float]] = []
+  relative: list[tuple[float, float]] = []
+  for k in range(1, int(THRESHOLDS[dtype] / (math.pi / 2)) + 1):
+    y = k * pio2
+    shift = y.bit_length() - mant
+    m = (y + (1 << (shift - 1))) >> shift
+    d = abs((m << shift) - y)
+    x = math.ldexp(m, shift - bits)
+    for heap, key in ((absolute, -d), (relative, -d / y)):
+      if len(heap) < n:
+        heapq.heappush(heap, (key, x))
+      elif key > heap[0][0]:
+        heapq.heapreplace(heap, (key, x))
+  x = np.array(sorted({x for _, x in absolute + relative}), dtype)
+  return np.concatenate([x, -x])
+
+
+@pytest.mark.parametrize("dtype", DTYPES)
+def test_sincos_is_within_one_ulp_at_the_hardest_reductions(kernel, dtype):
+  _assert_within_one_ulp(kernel, _closest_to_multiples_of_half_pi(dtype, 100))
 
 
 @pytest.mark.parametrize("dtype", DTYPES)

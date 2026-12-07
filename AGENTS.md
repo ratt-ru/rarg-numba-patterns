@@ -93,6 +93,9 @@ Use `uv` to interact with this package.
   [`scripts/gen_sincos_coeffs.py`](scripts/gen_sincos_coeffs.py) (never hand-edit
   `_sincos_coeffs.py`; a test fails when it is stale):
   `uv run --group dev python scripts/gen_sincos_coeffs.py`
+  Then rerun the exhaustive float32 check, which takes a few minutes and is too
+  slow for the test suite:
+  `uv run --group dev python scripts/check_sincos_f32_exhaustive.py`
 - Versioning: tbump (never hand-edit version strings; they live in
   `pyproject.toml` and `__init__.py`): `uv run --group dev tbump <new-version>`.
 
