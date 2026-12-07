@@ -41,13 +41,18 @@ types, and atomic-lock primitives shared across RARG codebases.
   which numba's fastmath pass leaves alone, so the 1 ULP guarantee holds in
   `fastmath=True` callers; keep those steps on them. The polynomials are unrolled
   by its `horner` intrinsic. The overload is `inline="always"`: LLVM won't inline
-  the separately compiled impl, and a call stops the loop vectorising. Don't add
+  the separately compiled impl, and a call stops the loop vectorising. The impl
+  chooses between values with `_strict.py`'s `select`, never a conditional
+  expression: numba warns when an impl with two or more of them is inlined twice
+  into one function ([numba#9489](https://github.com/numba/numba/issues/9489)),
+  and the tests make that warning an error. Don't add
   recursive `register_jitable` helpers to it; they made the first compile take
   seconds. Its constants are in the generated
   [`_sincos_coeffs.py`](src/rarg_numba_patterns/_sincos_coeffs.py) (see Tooling).
 - [`exp.py`](src/rarg_numba_patterns/exp.py): `exp(x)`, a branch-free
   float32/float64 exp that LLVM vectorises, built the same way as `sincos`, on the
-  same `_strict.py` intrinsics and with the same `inline="always"` rule. It clamps
+  same `_strict.py` intrinsics and with the same `inline="always"` and `select`
+  rules. It clamps
   the argument, so it covers the whole range: overflow gives inf and deep
   underflow 0. The `_scale` intrinsic multiplies by `2**k` in two halves built
   from exponent bits, so neither half leaves the normal range. Its constants are

@@ -9,6 +9,9 @@ keep IEEE semantics even in a ``fastmath=True`` caller. LLVM reassociates only
 between instructions that both allow it, so they also fence off their operands.
 Error-free transformations, such as Cody–Waite reduction and two_diff, depend on
 that.
+
+The impls choose between values with :func:`select`, never a conditional
+expression, so they can be inlined at several call sites in one function.
 """
 
 from __future__ import annotations
@@ -58,6 +61,26 @@ def strict_two_diff(typingctx, a, b):
     return context.make_tuple(builder, signature.return_type, (s, e))
 
   return types.UniTuple(a, 2)(a, b), codegen
+
+
+@intrinsic
+def select(typingctx, cond, a, b):
+  """``a if cond else b`` as a single LLVM ``select``, with no branch.
+
+  Numba lowers a conditional expression to branches joined by a phi node. When an
+  ``inline="always"`` impl that has two or more of them is inlined twice into one
+  function, numba emits ``NumbaIRAssumptionWarning``
+  (https://github.com/numba/numba/issues/9489). The maths impls use this instead.
+  Both ``a`` and ``b`` are always evaluated. Numba's fastmath pass leaves
+  ``select`` unflagged.
+  """
+  if not isinstance(cond, types.Boolean) or a != b:
+    return None
+
+  def codegen(context, builder, signature, args):
+    return builder.select(*args)
+
+  return a(cond, a, b), codegen
 
 
 def horner(coeffs: tuple[float, ...]):

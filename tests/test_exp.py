@@ -5,12 +5,13 @@ NumPy's exp is itself an approximation (SVML or the platform libm).
 """
 
 import re
+import warnings
 
 import numba
 import numpy as np
 import pytest
 from numba import njit
-from numba.core.errors import TypingError
+from numba.core.errors import NumbaWarning, TypingError
 
 from rarg_numba_patterns import exp
 
@@ -223,3 +224,44 @@ def test_a_loop_calling_exp_vectorises(kernel, dtype, llvm_type):
   ]
   llvm = kernel.inspect_llvm(signature)
   assert re.search(rf"fmul (\w+ )*<\d+ x {llvm_type}>", llvm)
+
+
+@njit(inline="always")
+def _exp_helper(v):
+  return exp(v)
+
+
+def _two_call_sites(x, first):
+  return exp(x[0]), exp(x[1])
+
+
+def _one_call_in_each_branch(x, first):
+  if first:
+    r = exp(x[0])
+  else:
+    r = exp(x[1])
+  return r, r
+
+
+def _inlined_helper_called_twice(x, first):
+  return _exp_helper(x[0]), _exp_helper(x[1])
+
+
+@pytest.mark.parametrize(
+  "shape", [_two_call_sites, _one_call_in_each_branch, _inlined_helper_called_twice]
+)
+@pytest.mark.parametrize("first", [True, False])
+@pytest.mark.parametrize("dtype", DTYPES)
+def test_exp_inlines_at_several_call_sites_without_warnings(shape, first, dtype):
+  x = np.array([0.5, -2.0], dtype=dtype)
+  # A new dispatcher, so it compiles here, where any warning is an error.
+  call = njit(shape)
+  with warnings.catch_warnings():
+    warnings.simplefilter("error", NumbaWarning)
+    a, b = call(x, first)
+  expected = _exp_array(x)
+  if shape is _one_call_in_each_branch:
+    i = 0 if first else 1
+    np.testing.assert_array_equal(np.array(a), np.array(expected)[..., i])
+  else:
+    np.testing.assert_array_equal(np.array([a, b]).T, np.array(expected))
