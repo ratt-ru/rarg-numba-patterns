@@ -10,6 +10,18 @@ and this project adheres to `Semantic Versioning <https://semver.org/spec/v2.0.0
 Unreleased
 ==========
 
+Added
+-----
+
+- ``exp(x)`` returns ``exp(x)`` for a float32 or float64 scalar in jitted code. A
+  loop that calls it vectorises, and the result is within 1 ULP of the exact value
+  over the whole range, in ``fastmath=True`` functions too. Results too large for
+  the format are ``inf`` and results too small even for a subnormal are ``0``,
+  however far out ``x`` is. Subnormal results are rounded twice, so they are less
+  accurate than normal ones, though still within 1 ULP, and they may flush to zero.
+  ``exp(nan)`` is NaN, ``exp(-inf)`` is 0 and ``exp(inf)`` is inf, except in
+  ``fastmath=True`` functions, where non-finite arguments give unspecified results.
+
 0.0.5
 =====
 

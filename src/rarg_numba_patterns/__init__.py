@@ -6,6 +6,7 @@ from rarg_numba_patterns.allocate import (
   stack_full,
   stack_zeros,
 )
+from rarg_numba_patterns.exp import exp
 from rarg_numba_patterns.host import HostDescription, detect_host
 from rarg_numba_patterns.intrinsics import (
   accumulate_data,
@@ -56,6 +57,7 @@ __all__ = [
   "atomic_rmw_intrinsic",
   "configuration",
   "detect_host",
+  "exp",
   "field_ptr",
   "is_datum_literal",
   "item_ptr",

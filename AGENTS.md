@@ -37,14 +37,21 @@ types, and atomic-lock primitives shared across RARG codebases.
   float32/float64 sin and cos that LLVM vectorises: Cody–Waite reduction, then
   minimax polynomials. Arguments beyond `SINCOS_THRESHOLD_F32` /
   `SINCOS_THRESHOLD_F64` give NaN. The steps that need exact IEEE rounding use
-  the `_strict_*` intrinsics, which numba's fastmath pass leaves alone, so the
-  1 ULP guarantee holds in `fastmath=True` callers; keep those steps on them. The
-  polynomials are unrolled by the `_horner` intrinsic. The overload is
-  `inline="always"`: LLVM won't inline the separately compiled impl, and a call
-  stops the loop vectorising. Don't add recursive `register_jitable` helpers to
-  it; they made the first compile take seconds. Its constants are in the
-  generated [`_sincos_coeffs.py`](src/rarg_numba_patterns/_sincos_coeffs.py) (see
-  Tooling).
+  the `strict_*` intrinsics from [`_strict.py`](src/rarg_numba_patterns/_strict.py),
+  which numba's fastmath pass leaves alone, so the 1 ULP guarantee holds in
+  `fastmath=True` callers; keep those steps on them. The polynomials are unrolled
+  by its `horner` intrinsic. The overload is `inline="always"`: LLVM won't inline
+  the separately compiled impl, and a call stops the loop vectorising. Don't add
+  recursive `register_jitable` helpers to it; they made the first compile take
+  seconds. Its constants are in the generated
+  [`_sincos_coeffs.py`](src/rarg_numba_patterns/_sincos_coeffs.py) (see Tooling).
+- [`exp.py`](src/rarg_numba_patterns/exp.py): `exp(x)`, a branch-free
+  float32/float64 exp that LLVM vectorises, built the same way as `sincos`, on the
+  same `_strict.py` intrinsics and with the same `inline="always"` rule. It clamps
+  the argument, so it covers the whole range: overflow gives inf and deep
+  underflow 0. The `_scale` intrinsic multiplies by `2**k` in two halves built
+  from exponent bits, so neither half leaves the normal range. Its constants are
+  in the generated [`_exp_coeffs.py`](src/rarg_numba_patterns/_exp_coeffs.py).
 - [`kernels.py`](src/rarg_numba_patterns/kernels.py): `KernelConfiguration`, the
   base for a kernel's single compile-time configuration (passed as a `Datum`),
   `configuration()` to read it in an `@overload`, and `threads()` to set numba's
@@ -96,6 +103,12 @@ Use `uv` to interact with this package.
   Then rerun the exhaustive float32 check, which takes a few minutes and is too
   slow for the test suite:
   `uv run --group dev python scripts/check_sincos_f32_exhaustive.py`
+- `exp` works the same way, with
+  [`scripts/gen_exp_coeffs.py`](scripts/gen_exp_coeffs.py) writing
+  `_exp_coeffs.py` and `scripts/check_exp_f32_exhaustive.py` checking every
+  float32. Both generators share the Remez fit in
+  [`scripts/minimax.py`](scripts/minimax.py); after changing it, regenerate both
+  and rerun both checks.
 - Versioning: tbump (never hand-edit version strings; they live in
   `pyproject.toml` and `__init__.py`): `uv run --group dev tbump <new-version>`.
 

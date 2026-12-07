@@ -32,13 +32,19 @@ from __future__ import annotations
 from typing import Any
 
 import numpy as np
-from llvmlite import ir
 from numba.core import types
 from numba.core.errors import TypingError
-from numba.extending import intrinsic, overload
+from numba.extending import overload
 
 from rarg_numba_patterns import _sincos_coeffs
 from rarg_numba_patterns._jit import jit_only
+from rarg_numba_patterns._strict import (
+  horner,
+  strict_add,
+  strict_mul,
+  strict_sub,
+  strict_two_diff,
+)
 
 __all__ = ["SINCOS_THRESHOLD_F32", "SINCOS_THRESHOLD_F64", "sincos"]
 
@@ -63,79 +69,6 @@ def sincos(x: Any) -> tuple[Any, Any]:
   raise jit_only("sincos")
 
 
-# Numba's fastmath pass flags every float instruction that has no flags. The
-# strict ops carry ``arcp``, which only affects division, so the pass skips them
-# and they keep IEEE semantics even in a ``fastmath=True`` caller. LLVM
-# reassociates only between instructions that both allow it, so they also fence
-# off their operands. The error-free steps (the reduction, the two_diffs, the split
-# of r) and the final sums depend on that.
-_STRICT = ("arcp",)
-
-
-def _strict_binop(name: str):
-  @intrinsic
-  def op(typingctx, a, b):
-    if not isinstance(a, types.Float) or a != b:
-      return None
-
-    def codegen(context, builder, signature, args):
-      return getattr(builder, name)(*args, flags=_STRICT)
-
-    return a(a, b), codegen
-
-  return op
-
-
-_strict_add = _strict_binop("fadd")
-_strict_sub = _strict_binop("fsub")
-_strict_mul = _strict_binop("fmul")
-
-
-@intrinsic
-def _strict_two_diff(typingctx, a, b):
-  """``a - b`` and its exact rounding error, as strict ops."""
-  if not isinstance(a, types.Float) or a != b:
-    return None
-
-  def codegen(context, builder, signature, args):
-    a, b = args
-    s = builder.fsub(a, b, flags=_STRICT)
-    bb = builder.fsub(a, s, flags=_STRICT)
-    av = builder.fadd(s, bb, flags=_STRICT)
-    e = builder.fadd(
-      builder.fsub(a, av, flags=_STRICT),
-      builder.fsub(bb, b, flags=_STRICT),
-      flags=_STRICT,
-    )
-    return context.make_tuple(builder, signature.return_type, (s, e))
-
-  return types.UniTuple(a, 2)(a, b), codegen
-
-
-def _horner(coeffs: tuple[float, ...]):
-  """An intrinsic evaluating ``coeffs``, in ascending powers of ``z``, by Horner.
-
-  The loop is unrolled at compile time. Its ops are ordinary ones, so a fastmath
-  caller may contract them into FMAs.
-  """
-
-  @intrinsic
-  def horner(typingctx, z):
-    if not isinstance(z, types.Float):
-      return None
-
-    def codegen(context, builder, signature, args):
-      (z,) = args
-      acc = ir.Constant(z.type, coeffs[-1])
-      for c in reversed(coeffs[:-1]):
-        acc = builder.fadd(builder.fmul(acc, z), ir.Constant(z.type, c))
-      return acc
-
-    return z(z), codegen
-
-  return horner
-
-
 def _build(dtype: type[np.floating], constants: dict[str, Any]):
   T = dtype
   mant = np.finfo(T).nmant + 1
@@ -143,9 +76,9 @@ def _build(dtype: type[np.floating], constants: dict[str, Any]):
   c1, c2, c3, c4 = (T(v) for v in constants["pio2"])
   threshold = T(constants["threshold"])
   # The generator rounds the coefficients to T, so the intrinsic's constants are
-  # exact.
-  sin_poly = _horner(constants["sin"])
-  cos_poly = _horner(constants["cos"])
+  # exact. The steps that need exact IEEE rounding use the strict ops.
+  sin_poly = horner(constants["sin"])
+  cos_poly = horner(constants["cos"])
   # Adding and subtracting 1.5 * 2**(mant-1) rounds to the nearest integer.
   magic = T(1.5 * 2.0 ** (mant - 1))
   # Dekker's splitter, for the exact square of r.
@@ -157,38 +90,36 @@ def _build(dtype: type[np.floating], constants: dict[str, Any]):
     xr = x if in_range else zero
 
     # x = k * pi/2 + (r + rl)
-    k = _strict_sub(_strict_add(_strict_mul(xr, two_over_pi), magic), magic)
+    k = strict_sub(strict_add(strict_mul(xr, two_over_pi), magic), magic)
     q = np.int64(k)
-    t = _strict_sub(xr, _strict_mul(k, c1))
-    s, e = _strict_two_diff(t, _strict_mul(k, c2))
-    s, e2 = _strict_two_diff(s, _strict_mul(k, c3))
-    lo = _strict_sub(_strict_add(e, e2), _strict_mul(k, c4))
-    r = _strict_add(s, lo)
-    rl = _strict_sub(lo, _strict_sub(r, s))
+    t = strict_sub(xr, strict_mul(k, c1))
+    s, e = strict_two_diff(t, strict_mul(k, c2))
+    s, e2 = strict_two_diff(s, strict_mul(k, c3))
+    lo = strict_sub(strict_add(e, e2), strict_mul(k, c4))
+    r = strict_add(s, lo)
+    rl = strict_sub(lo, strict_sub(r, s))
 
     # z + zl = r**2 exactly
-    z = _strict_mul(r, r)
-    p = _strict_mul(r, split)
-    rh = _strict_sub(p, _strict_sub(p, r))
-    rt = _strict_sub(r, rh)
-    zl = _strict_add(
-      _strict_add(
-        _strict_sub(_strict_mul(rh, rh), z), _strict_mul(_strict_add(rh, rh), rt)
-      ),
-      _strict_mul(rt, rt),
+    z = strict_mul(r, r)
+    p = strict_mul(r, split)
+    rh = strict_sub(p, strict_sub(p, r))
+    rt = strict_sub(r, rh)
+    zl = strict_add(
+      strict_add(strict_sub(strict_mul(rh, rh), z), strict_mul(strict_add(rh, rh), rt)),
+      strict_mul(rt, rt),
     )
 
     # sin(r + rl) ~ r + r**3 * P_sin(z) + rl * (1 - z/2)
-    sin_r = _strict_add(r, _strict_add(r * z * sin_poly(z), rl * (one - half * z)))
+    sin_r = strict_add(r, strict_add(r * z * sin_poly(z), rl * (one - half * z)))
     # cos(r + rl) ~ 1 - z/2 + z**2 * P_cos(z) - zl/2 - r*rl, with 1 - z/2
     # compensated
-    hz = _strict_mul(half, z)
-    w = _strict_sub(one, hz)
-    tail = _strict_add(
-      _strict_sub(_strict_sub(_strict_sub(one, w), hz), half * zl + r * rl),
+    hz = strict_mul(half, z)
+    w = strict_sub(one, hz)
+    tail = strict_add(
+      strict_sub(strict_sub(strict_sub(one, w), hz), half * zl + r * rl),
       z * z * cos_poly(z),
     )
-    cos_r = _strict_add(w, tail)
+    cos_r = strict_add(w, tail)
 
     # Quadrant q: (sin, cos) -> (s, c), (c, -s), (-s, -c), (-c, s)
     swap = (q & 1) != 0

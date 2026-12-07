@@ -29,7 +29,9 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+import minimax
 import mpmath
+from minimax import literal, log2_str, round_to, tuple_literal
 from mpmath import mpf
 
 OUTPUT = (
@@ -41,9 +43,6 @@ OUTPUT = (
 
 DPS = 60
 """Decimal digits of working precision for every mpmath computation."""
-
-GRID = 2000
-"""Points in the dense grid on which the Remez exchange looks for extrema."""
 
 MAX_DEGREE = 12
 
@@ -87,12 +86,6 @@ R_MARGIN = mpf(2) ** -10
 """Relative margin on pi/4: rounding in ``x * 2/pi`` can leave |r| a little over it."""
 
 
-def round_to(x: mpf, bits: int) -> mpf:
-  """Round ``x`` to ``bits`` significant bits, to nearest."""
-  with mpmath.workprec(bits):
-    return +x
-
-
 def _sin_tail(z: mpf) -> mpf:
   """``(sin(r) - r) / r**3`` for ``z = r**2``."""
   if z == 0:
@@ -117,76 +110,6 @@ def _cos_weight(z: mpf) -> mpf:
   return z * z / mpmath.cos(mpmath.sqrt(z))
 
 
-def _horner(coeffs: list[mpf], z: mpf) -> mpf:
-  acc = mpf(0)
-  for c in reversed(coeffs):
-    acc = acc * z + c
-  return acc
-
-
-def _chebyshev_points(a: mpf, b: mpf, n: int) -> list[mpf]:
-  """``n`` Chebyshev extrema on ``[a, b]``, ascending, endpoints included."""
-  return [
-    (a + b) / 2 - (b - a) / 2 * mpmath.cos(mpmath.pi * i / (n - 1)) for i in range(n)
-  ]
-
-
-def remez(f, w, a: mpf, b: mpf, degree: int) -> tuple[list[mpf], mpf]:
-  """Minimise ``max |w(z) * (f(z) - p(z))|`` over ``[a, b]``, ``p`` of ``degree``.
-
-  Returns the coefficients of ``p`` in ascending powers and the max weighted error.
-  """
-  grid = _chebyshev_points(a, b, GRID)
-  fg = [f(z) for z in grid]
-  wg = [w(z) for z in grid]
-  m = degree + 2
-  ref = [round(i * (GRID - 1) / (m - 1)) for i in range(m)]
-
-  coeffs: list[mpf] = []
-  for _ in range(50):
-    # p(z_i) + (-1)**i * E / w(z_i) = f(z_i), solved for the coefficients and E.
-    A = mpmath.matrix(m, m)
-    rhs = mpmath.matrix(m, 1)
-    for row, i in enumerate(ref):
-      for j in range(degree + 1):
-        A[row, j] = grid[i] ** j
-      A[row, degree + 1] = (-1) ** row / wg[i]
-      rhs[row] = fg[i]
-    sol = mpmath.lu_solve(A, rhs)
-    coeffs = [sol[j] for j in range(degree + 1)]
-    err = [wg[i] * (fg[i] - _horner(coeffs, grid[i])) for i in range(GRID)]
-
-    # The new reference: the largest |error| in each run of constant sign, then
-    # the m consecutive runs whose smallest extremum is largest.
-    runs: list[int] = []
-    for i, e in enumerate(err):
-      if runs and (e > 0) == (err[runs[-1]] > 0):
-        if abs(e) > abs(err[runs[-1]]):
-          runs[-1] = i
-      else:
-        runs.append(i)
-    if len(runs) < m:
-      break
-    best = max(
-      range(len(runs) - m + 1),
-      key=lambda s: min(abs(err[i]) for i in runs[s : s + m]),
-    )
-    new_ref = runs[best : best + m]
-    emax = max(abs(e) for e in err)
-    emin = min(abs(err[i]) for i in new_ref)
-    if new_ref == ref or emax - emin <= emax * mpf(10) ** -6:
-      break
-    ref = new_ref
-
-  return coeffs, max(abs(e) for e in err)
-
-
-def _weighted_error(f, w, coeffs: list[mpf], a: mpf, b: mpf) -> mpf:
-  return max(
-    abs(w(z) * (f(z) - _horner(coeffs, z))) for z in _chebyshev_points(a, b, GRID)
-  )
-
-
 def fit(f, w, fmt: FloatFormat) -> tuple[list[mpf], mpf]:
   """The lowest-degree fit whose coefficients, rounded to ``fmt``, meet its target.
 
@@ -195,14 +118,7 @@ def fit(f, w, fmt: FloatFormat) -> tuple[list[mpf], mpf]:
   r_max = mpmath.pi / 4 * (1 + R_MARGIN)
   # The weights vanish at z = 0, so start the interval just above it.
   a, b = r_max**2 * mpf(2) ** -40, r_max**2
-  target = mpf(2) ** -fmt.target_bits
-  for degree in range(MAX_DEGREE + 1):
-    coeffs, _ = remez(f, w, a, b, degree)
-    rounded = [round_to(c, fmt.mant) for c in coeffs]
-    error = _weighted_error(f, w, rounded, a, b)
-    if error <= target:
-      return rounded, error
-  raise RuntimeError(f"no fit of degree <= {MAX_DEGREE} reaches 2**-{fmt.target_bits}")
+  return minimax.fit(f, w, a, b, fmt.mant, fmt.target_bits, MAX_DEGREE)
 
 
 def cody_waite(fmt: FloatFormat) -> list[mpf]:
@@ -232,23 +148,6 @@ def threshold(fmt: FloatFormat) -> mpf:
     return mpmath.mpf(limit, rounding="d")
 
 
-def _literal(x: mpf) -> str:
-  """``x``, a value of a binary float format no wider than float64, as source."""
-  value = float(x)
-  assert mpf(value) == x, f"{x} isn't a float64"
-  return repr(value)
-
-
-def _tuple(values: list[mpf], indent: int = 0) -> str:
-  pad = " " * indent
-  items = "".join(f"{pad}  {_literal(v)},\n" for v in values)
-  return f"(\n{items}{pad})"
-
-
-def _log2(x: mpf) -> str:
-  return f"{float(mpmath.log(x, 2)):.1f}"
-
-
 def generate() -> str:
   """The source of the generated constants module."""
   out = [
@@ -269,17 +168,17 @@ def generate() -> str:
       two_over_pi = round_to(2 / mpmath.pi, fmt.mant)
       out += [
         f"# Cody–Waite reduction for |k| < 2**{fmt.kbits}.",
-        f"# sin(r) = r + r**3 * P_sin(r**2), relative error 2**{_log2(sin_err)}.",
+        f"# sin(r) = r + r**3 * P_sin(r**2), relative error 2**{log2_str(sin_err)}.",
         (
           "# cos(r) = 1 - r**2/2 + r**4 * P_cos(r**2), relative error "
-          f"2**{_log2(cos_err)}."
+          f"2**{log2_str(cos_err)}."
         ),
         f"{fmt.name}: dict[str, Any] = {{",
-        f'  "two_over_pi": {_literal(two_over_pi)},',
-        f'  "pio2": {_tuple(cody_waite(fmt), indent=2)},',
-        f'  "threshold": {_literal(threshold(fmt))},',
-        f'  "sin": {_tuple(sin_coeffs, indent=2)},',
-        f'  "cos": {_tuple(cos_coeffs, indent=2)},',
+        f'  "two_over_pi": {literal(two_over_pi)},',
+        f'  "pio2": {tuple_literal(cody_waite(fmt), indent=2)},',
+        f'  "threshold": {literal(threshold(fmt))},',
+        f'  "sin": {tuple_literal(sin_coeffs, indent=2)},',
+        f'  "cos": {tuple_literal(cos_coeffs, indent=2)},',
         "}",
         "",
       ]
