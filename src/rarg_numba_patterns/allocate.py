@@ -35,14 +35,12 @@ from numba.core.errors import TypingError
 from numba.extending import intrinsic, overload
 from numba.np.arrayobj import populate_array
 
+from rarg_numba_patterns._jit import jit_only
+
 __all__ = ["STACK_ARRAY_MAX_BYTES", "stack_empty", "stack_full", "stack_zeros"]
 
 STACK_ARRAY_MAX_BYTES = 64 * 1024
 """The largest stack array, in bytes. Larger requests raise ``TypingError``."""
-
-
-def _jit_only(name: str) -> NotImplementedError:
-  return NotImplementedError(f"{name} can only be called from jitted code")
 
 
 def stack_empty(shape: Any, dtype: Any, align: int | None = None) -> Any:
@@ -60,7 +58,7 @@ def stack_empty(shape: Any, dtype: Any, align: int | None = None) -> Any:
     TypingError: if an argument isn't one of the above, or the array would be
       larger than :data:`STACK_ARRAY_MAX_BYTES`.
   """
-  raise _jit_only("stack_empty")
+  raise jit_only("stack_empty")
 
 
 def stack_zeros(shape: Any, dtype: Any, align: int | None = None) -> Any:
@@ -68,7 +66,7 @@ def stack_zeros(shape: Any, dtype: Any, align: int | None = None) -> Any:
 
   Takes the same arguments as :func:`stack_empty`.
   """
-  raise _jit_only("stack_zeros")
+  raise jit_only("stack_zeros")
 
 
 def stack_full(
@@ -82,7 +80,7 @@ def stack_full(
     dtype: as for :func:`stack_empty`. ``None`` takes the type of ``fill_value``.
     align: as for :func:`stack_empty`.
   """
-  raise _jit_only("stack_full")
+  raise jit_only("stack_full")
 
 
 def _is_none(ty: Any) -> bool:

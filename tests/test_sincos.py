@@ -6,7 +6,6 @@ NumPy's sin and cos are themselves approximations (SVML or the platform libm).
 
 import re
 
-import mpmath
 import numba
 import numpy as np
 import pytest
@@ -14,6 +13,8 @@ from numba import njit
 from numba.core.errors import TypingError
 
 from rarg_numba_patterns import SINCOS_THRESHOLD_F32, SINCOS_THRESHOLD_F64, sincos
+
+mpmath = pytest.importorskip("mpmath")
 
 DTYPES = [np.float32, np.float64]
 THRESHOLDS = {np.float32: SINCOS_THRESHOLD_F32, np.float64: SINCOS_THRESHOLD_F64}
@@ -87,14 +88,19 @@ def test_sincos_is_within_one_ulp_next_to_multiples_of_half_pi(kernel, dtype):
 
 
 @pytest.mark.parametrize("dtype", DTYPES)
-def test_sincos_is_within_one_ulp_for_tiny_and_subnormal_arguments(kernel, dtype):
+def test_sincos_is_within_one_ulp_for_zero_tiny_and_subnormal_arguments(kernel, dtype):
   finfo = np.finfo(dtype)
   rng = np.random.default_rng(3)
   log_tiny = np.log(float(finfo.smallest_normal))
   x = np.concatenate(
     [
       np.exp(rng.uniform(log_tiny, 0.0, 2000)),
-      [finfo.smallest_subnormal, finfo.smallest_normal, finfo.smallest_normal / 3],
+      [
+        0.0,
+        finfo.smallest_subnormal,
+        finfo.smallest_normal,
+        finfo.smallest_normal / 3,
+      ],
     ]
   ).astype(dtype)
   _assert_within_one_ulp(kernel, np.concatenate([x, -x]))
@@ -110,10 +116,22 @@ def test_sincos_is_within_one_ulp_up_to_the_threshold(kernel, dtype):
 
 
 @pytest.mark.parametrize("dtype", DTYPES)
-def test_sincos_keeps_the_sign_of_zero(dtype):
-  s, c = _sincos_array(np.array([0.0, -0.0], dtype))
+def test_sin_keeps_the_sign_of_zero(dtype):
+  s, _ = _sincos_array(np.array([0.0, -0.0], dtype))
   assert np.array_equal(np.signbit(s), [False, True])
-  assert np.array_equal(c, [1.0, 1.0])
+
+
+@pytest.mark.parametrize("dtype", DTYPES)
+def test_sincos_can_be_called_on_a_scalar(dtype):
+  @njit
+  def call(x):
+    return sincos(x)
+
+  s, c = call(dtype(0.5))
+  # numba boxes the results as Python floats; they must still be dtype values.
+  assert dtype(s) == s and dtype(c) == c
+  assert _ulp_errors(np.array([0.5], dtype), np.array([s]), mpmath.sin)[0] <= 1.0
+  assert _ulp_errors(np.array([0.5], dtype), np.array([c]), mpmath.cos)[0] <= 1.0
 
 
 @pytest.mark.parametrize("dtype", DTYPES)

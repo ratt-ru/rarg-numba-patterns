@@ -37,10 +37,14 @@ types, and atomic-lock primitives shared across RARG codebases.
   float32/float64 sin and cos that LLVM vectorises: Cody–Waite reduction, then
   minimax polynomials. Arguments beyond `SINCOS_THRESHOLD_F32` /
   `SINCOS_THRESHOLD_F64` give NaN. The steps that need exact IEEE rounding use
-  `_add` / `_sub` / `_mul`, intrinsics that numba's fastmath pass leaves alone,
-  so the 1 ULP guarantee holds in `fastmath=True` callers; keep those steps on
-  them. Its constants are in the generated
-  [`_sincos_coeffs.py`](src/rarg_numba_patterns/_sincos_coeffs.py) (see Tooling).
+  the `_strict_*` intrinsics, which numba's fastmath pass leaves alone, so the
+  1 ULP guarantee holds in `fastmath=True` callers; keep those steps on them. The
+  polynomials are unrolled by the `_horner` intrinsic. The overload is
+  `inline="always"`: LLVM won't inline the separately compiled impl, and a call
+  stops the loop vectorising. Don't add recursive `register_jitable` helpers to
+  it; they made the first compile take seconds. Its constants are in the
+  generated [`_sincos_coeffs.py`](src/rarg_numba_patterns/_sincos_coeffs.py) (see
+  Tooling).
 - [`kernels.py`](src/rarg_numba_patterns/kernels.py): `KernelConfiguration`, the
   base for a kernel's single compile-time configuration (passed as a `Datum`),
   `configuration()` to read it in an `@overload`, and `threads()` to set numba's

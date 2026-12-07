@@ -4,13 +4,17 @@ Writes ``src/rarg_numba_patterns/_sincos_coeffs.py``. Run it from the repo root:
 
   uv run --group dev python scripts/gen_sincos_coeffs.py
 
-For each float type it emits:
+For each float type it emits a dict, ``FLOAT64`` or ``FLOAT32``, holding:
 
-- ``PIO2``: pi/2 split into Cody–Waite parts. Every part but the last has
-  ``mant - KBITS`` significant bits, so ``k * part`` is exact for ``|k| < 2**KBITS``.
-- ``THRESHOLD``: the largest supported ``|x|``, which keeps ``|k| < 2**KBITS``.
-- ``SIN`` and ``COS``: minimax coefficients, in ascending powers of z = r**2, for
-  ``sin(r) = r + r**3 * SIN(z)`` and ``cos(r) = 1 - z/2 + z**2 * COS(z)`` on
+- ``pio2``: pi/2 split into Cody–Waite parts. Every part but the last has
+  ``mant - kbits`` significant bits, so ``k * part`` is exact for ``|k| < 2**kbits``.
+  ``kbits`` and the number of parts are fixed per format below, not derived: four
+  parts give enough bits of pi/2 for the reduction's cancellation next to
+  multiples of pi/2, which the tests check.
+- ``two_over_pi``: 2/pi, for the quadrant count ``k = round(x * 2/pi)``.
+- ``threshold``: the largest supported ``|x|``, which keeps ``|k| < 2**kbits``.
+- ``sin`` and ``cos``: minimax coefficients, in ascending powers of z = r**2, for
+  ``sin(r) = r + r**3 * P_sin(z)`` and ``cos(r) = 1 - z/2 + z**2 * P_cos(z)`` on
   ``|r| <= pi/4`` (plus a small margin). The fit minimises relative error in sin(r)
   and cos(r), and the degree is the smallest whose rounded coefficients reach the
   target error.
@@ -58,8 +62,8 @@ class FloatFormat:
 
 
 FORMATS = (
-  FloatFormat("F64", mant=53, kbits=20, parts=4, target_bits=57),
-  FloatFormat("F32", mant=24, kbits=12, parts=4, target_bits=28),
+  FloatFormat("FLOAT64", mant=53, kbits=20, parts=4, target_bits=57),
+  FloatFormat("FLOAT32", mant=24, kbits=12, parts=4, target_bits=28),
 )
 
 R_MARGIN = mpf(2) ** -10
@@ -213,8 +217,10 @@ def _literal(x: mpf) -> str:
   return repr(value)
 
 
-def _tuple(values: list[mpf]) -> str:
-  return "(\n" + "".join(f"  {_literal(v)},\n" for v in values) + ")"
+def _tuple(values: list[mpf], indent: int = 0) -> str:
+  pad = " " * indent
+  items = "".join(f"{pad}  {_literal(v)},\n" for v in values)
+  return f"(\n{items}{pad})"
 
 
 def _log2(x: mpf) -> str:
@@ -231,29 +237,31 @@ def generate() -> str:
     "  uv run --group dev python scripts/gen_sincos_coeffs.py",
     '"""',
     "",
+    "from typing import Any",
+    "",
   ]
   with mpmath.workdps(DPS):
     for fmt in FORMATS:
       sin_coeffs, sin_err = fit(_sin_tail, _sin_weight, fmt)
       cos_coeffs, cos_err = fit(_cos_tail, _cos_weight, fmt)
       two_over_pi = round_to(2 / mpmath.pi, fmt.mant)
-      n = fmt.name
       out += [
-        f"# {n}: Cody–Waite reduction for |k| < 2**{fmt.kbits}.",
-        f"{n}_TWO_OVER_PI = {_literal(two_over_pi)}",
-        f"{n}_PIO2 = {_tuple(cody_waite(fmt))}",
-        f"{n}_THRESHOLD = {_literal(threshold(fmt))}",
-        "",
-        f"# {n}: sin(r) = r + r**3 * SIN(r**2), relative error 2**{_log2(sin_err)}.",
-        f"{n}_SIN = {_tuple(sin_coeffs)}",
-        "",
+        f"# Cody–Waite reduction for |k| < 2**{fmt.kbits}.",
+        f"# sin(r) = r + r**3 * P_sin(r**2), relative error 2**{_log2(sin_err)}.",
         (
-          f"# {n}: cos(r) = 1 - r**2/2 + r**4 * COS(r**2), relative error "
+          "# cos(r) = 1 - r**2/2 + r**4 * P_cos(r**2), relative error "
           f"2**{_log2(cos_err)}."
         ),
-        f"{n}_COS = {_tuple(cos_coeffs)}",
+        f"{fmt.name}: dict[str, Any] = {{",
+        f'  "two_over_pi": {_literal(two_over_pi)},',
+        f'  "pio2": {_tuple(cody_waite(fmt), indent=2)},',
+        f'  "threshold": {_literal(threshold(fmt))},',
+        f'  "sin": {_tuple(sin_coeffs, indent=2)},',
+        f'  "cos": {_tuple(cos_coeffs, indent=2)},',
+        "}",
         "",
       ]
+    out.pop()
   return "\n".join(out).rstrip("\n") + "\n"
 
 

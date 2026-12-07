@@ -15,10 +15,11 @@ Added
 
 - ``sincos(x)`` returns ``(sin(x), cos(x))`` for a float32 or float64 scalar in
   jitted code. A loop that calls it vectorises, and each result is within 1 ULP of
-  the exact value, including in ``fastmath=True`` functions. It supports
+  the exact value, in ``fastmath=True`` functions too. It supports
   ``|x| <= SINCOS_THRESHOLD_F64`` (about 1.6e6) for float64 and
-  ``|x| <= SINCOS_THRESHOLD_F32`` (about 6.4e3) for float32. Beyond that, and for
-  infinities and NaN, both results are NaN: reduce larger arguments first
+  ``|x| <= SINCOS_THRESHOLD_F32`` (about 6.4e3) for float32: reduce larger
+  arguments first. Beyond the threshold, and for infinities and NaN, both results
+  are NaN, except in ``fastmath=True`` functions, where they are unspecified.
 
 0.0.4
 =====
