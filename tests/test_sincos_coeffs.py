@@ -16,6 +16,8 @@ def test_generated_coefficients_are_up_to_date(monkeypatch):
   spec = importlib.util.spec_from_file_location("gen_sincos_coeffs", GENERATOR)
   assert spec is not None and spec.loader is not None
   generator = importlib.util.module_from_spec(spec)
+  # The generator imports scripts/minimax.py, as it does when run as a script.
+  monkeypatch.syspath_prepend(str(GENERATOR.parent))
   # dataclasses looks the module up in sys.modules while the script executes.
   monkeypatch.setitem(sys.modules, spec.name, generator)
   spec.loader.exec_module(generator)
