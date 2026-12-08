@@ -10,12 +10,16 @@ and this project adheres to `Semantic Versioning <https://semver.org/spec/v2.0.0
 Unreleased
 ==========
 
+0.0.7
+=====
+
 Fixed
 -----
 
 - A jitted function that calls ``sincos`` or ``exp`` at more than one call site,
   including in both branches of an ``if`` or through an inlined helper called
   twice, no longer emits ``NumbaIRAssumptionWarning`` when it compiles
+  (:pr:`17`)
 
 0.0.6
 =====
