@@ -48,6 +48,7 @@ from rarg_numba_patterns._jit import jit_only
 from rarg_numba_patterns._strict import (
   STRICT,
   horner,
+  select,
   strict_add,
   strict_mul,
   strict_sub,
@@ -119,10 +120,8 @@ def _build(dtype: type[np.floating], constants: dict[str, Any]):
   def impl(x):
     # Selects, not min and max: NaN fails both comparisons and becomes lo, and
     # it's restored at the end.
-    above_lo = x > lo
-    xc = x if above_lo else lo
-    below_hi = xc < hi
-    xc = xc if below_hi else hi
+    xc = select(x > lo, x, lo)
+    xc = select(xc < hi, xc, hi)
 
     # x = k * ln2 + (r + rl)
     k = strict_sub(strict_add(strict_mul(xc, log2e), magic), magic)
@@ -149,7 +148,7 @@ def _build(dtype: type[np.floating], constants: dict[str, Any]):
     e2 = strict_sub(hz, strict_sub(w2, w1))
     tail = strict_add(strict_add(e1, e2), half * zl + r * z * poly(r) + rl * w2)
     y = _scale(strict_add(w2, tail), k)
-    return x if np.isnan(x) else y
+    return select(np.isnan(x), x, y)
 
   return impl
 

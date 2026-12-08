@@ -40,6 +40,7 @@ from rarg_numba_patterns import _sincos_coeffs
 from rarg_numba_patterns._jit import jit_only
 from rarg_numba_patterns._strict import (
   horner,
+  select,
   strict_add,
   strict_mul,
   strict_sub,
@@ -87,7 +88,7 @@ def _build(dtype: type[np.floating], constants: dict[str, Any]):
 
   def impl(x):
     in_range = abs(x) <= threshold  # False for NaN
-    xr = x if in_range else zero
+    xr = select(in_range, x, zero)
 
     # x = k * pi/2 + (r + rl)
     k = strict_sub(strict_add(strict_mul(xr, two_over_pi), magic), magic)
@@ -123,14 +124,14 @@ def _build(dtype: type[np.floating], constants: dict[str, Any]):
 
     # Quadrant q: (sin, cos) -> (s, c), (c, -s), (-s, -c), (-c, s)
     swap = (q & 1) != 0
-    sin_x = cos_r if swap else sin_r
-    cos_x = sin_r if swap else cos_r
-    sin_x = -sin_x if (q & 2) != 0 else sin_x
-    cos_x = -cos_x if ((q + 1) & 2) != 0 else cos_x
+    sin_x = select(swap, cos_r, sin_r)
+    cos_x = select(swap, sin_r, cos_r)
+    sin_x = select((q & 2) != 0, -sin_x, sin_x)
+    cos_x = select(((q + 1) & 2) != 0, -cos_x, cos_x)
     # sin(-0) is -0, which the reduction's additions turn into +0.
-    sin_x = xr if xr == zero else sin_x
-    sin_x = sin_x if in_range else nan
-    cos_x = cos_x if in_range else nan
+    sin_x = select(xr == zero, xr, sin_x)
+    sin_x = select(in_range, sin_x, nan)
+    cos_x = select(in_range, cos_x, nan)
     return sin_x, cos_x
 
   return impl
