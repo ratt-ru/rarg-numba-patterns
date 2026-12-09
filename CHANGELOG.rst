@@ -10,6 +10,23 @@ and this project adheres to `Semantic Versioning <https://semver.org/spec/v2.0.0
 Unreleased
 ==========
 
+Added
+-----
+
+- ``HostDescription.cache_line``, the host's cache line size in bytes, which
+  kernels can align buffers and pad shared data to as a compile-time constant.
+  It is always a power of two. ``detect_host()`` reports it on Linux and macOS;
+  elsewhere, or when it can't be determined, it is 64, which is also the default
+  for a ``HostDescription`` built by hand (:pr:`18`)
+
+Changed
+-------
+
+- ``cache_line`` comes after ``l2`` in ``HostDescription``, so code that passes
+  ``l3`` or ``l3_total`` by position must pass them by keyword instead (:pr:`18`)
+- Kernels whose configuration holds a ``HostDescription`` are compiled again,
+  once, after upgrading, because the cache line size is part of their cache key (:pr:`18`)
+
 0.0.7
 =====
 
