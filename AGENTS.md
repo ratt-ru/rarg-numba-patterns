@@ -26,7 +26,13 @@ types, and atomic-lock primitives shared across RARG codebases.
   fixed-size, aligned alloca in the calling function's entry block. Shapes must
   be integer literals, up to `STACK_ARRAY_MAX_BYTES`. Each is an
   `inline="always"` overload over an `@intrinsic`, so the alloca lands in the
-  caller's frame; keep it that way.
+  caller's frame; keep it that way. It also has `aligned_empty`,
+  `aligned_zeros` and `aligned_full`, heap arrays aligned to a runtime `align`
+  in bytes. From Python they slice an over-allocated numpy buffer; in jitted
+  code `_aligned_alloc` calls `nrt.meminfo_alloc_aligned`, as numba's own
+  `np.empty` does with 32. A literal `align` that isn't a power of two can't be
+  a `TypingError`: numba retries the overload with the literal dropped, so the
+  run-time check reports it.
 - [`host.py`](src/rarg_numba_patterns/host.py): `HostDescription` and
   `detect_host()`, the SIMD bytes, cache line size and power-of-two cache
   sizes of the CPU a kernel runs on. SIMD bytes is the widest vector register
