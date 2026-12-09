@@ -1,3 +1,7 @@
+import os
+import threading
+import time
+
 import numba
 import numpy as np
 import pytest
@@ -20,6 +24,15 @@ def contended_increments(counts, locks, nincrements):
     lock_array_op(locks, (cell,), "lock")
     counts[cell] = counts[cell] + 1
     lock_array_op(locks, (cell,), "unlock")
+
+
+@numba.njit(nogil=True)
+def serial_increments(counts, locks, nincrements):
+  """Like contended_increments, on cell 0, for one Python thread each."""
+  for _ in range(nincrements):
+    lock_array_op(locks, (0,), "lock")
+    counts[0] = counts[0] + 1
+    lock_array_op(locks, (0,), "unlock")
 
 
 @numba.njit(nogil=True)
@@ -47,6 +60,45 @@ def test_lock_excludes_concurrent_writers():
 
   expected = np.bincount(np.arange(nincrements) % ncells, minlength=ncells)
   np.testing.assert_array_equal(counts, expected)
+
+
+def test_lock_excludes_concurrent_writers_when_threads_outnumber_cpus():
+  nthreads = 2 * (os.cpu_count() or 1)
+  nincrements = 20_000
+  counts = np.zeros(1, np.int64)
+  locks = np.zeros(1, np.int32)
+  serial_increments(counts, locks, 1)  # compile before the threads start
+  counts[0] = 0
+
+  workers = [
+    threading.Thread(target=serial_increments, args=(counts, locks, nincrements))
+    for _ in range(nthreads)
+  ]
+  for w in workers:
+    w.start()
+  for w in workers:
+    w.join()
+
+  assert counts[0] == nthreads * nincrements
+
+
+def test_long_waiter_acquires_once_the_lock_is_released():
+  locks = np.zeros(1, np.int32)
+  lock(locks, (0,))
+  # A daemon, so a waiter that never acquires fails the test instead of hanging
+  # the interpreter at exit.
+  waiter = threading.Thread(target=lock, args=(locks, (0,)), daemon=True)
+
+  waiter.start()
+  # Long enough for the waiter to give up spinning and fall back to yielding.
+  time.sleep(0.2)
+  still_waiting = waiter.is_alive()
+  # Released from this thread, not the holder's, so the test can control when.
+  unlock(locks, (0,))
+  waiter.join(timeout=10)
+
+  assert still_waiting
+  assert not waiter.is_alive()
 
 
 def test_unlock_clears_the_lock():
