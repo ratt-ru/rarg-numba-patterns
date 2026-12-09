@@ -15,7 +15,7 @@ Added
 
 - ``aligned_empty``, ``aligned_zeros`` and ``aligned_full``: heap arrays whose
   data is aligned to ``align`` bytes, normally ``host.cache_line``, from Python
-  or jitted code. numba aligns its arrays to 32 bytes and numpy to 16.
+  or jitted code. numba aligns its arrays to 32 bytes and numpy to 16 (:pr:`19`)
 - ``HostDescription.cache_line``, the host's cache line size in bytes, which
   kernels can align buffers and pad shared data to as a compile-time constant.
   It is always a power of two. ``detect_host()`` reports it on Linux and macOS;
