@@ -113,9 +113,6 @@ def aligned_empty(shape: Any, dtype: Any, align: int) -> np.ndarray:
   """Return an uninitialised C-contiguous heap array whose data is aligned to
   ``align`` bytes.
 
-  From Python, it slices an over-allocated numpy buffer. In jitted code, it is
-  numba's own ``np.empty`` allocation with ``align`` in place of 32 bytes.
-
   Args:
     shape: an integer, or a tuple of them.
     dtype: a NumPy scalar type (``np.float32``) or ``np.dtype``; in jitted code,
@@ -162,9 +159,8 @@ def aligned_full(shape: Any, fill_value: Any, dtype: Any, align: int) -> np.ndar
   Args:
     shape: as for :func:`aligned_empty`.
     fill_value: a numeric or boolean scalar, cast to ``dtype``.
-    dtype: as for :func:`aligned_empty`. ``None`` takes the type of
-      ``fill_value``. Unlike :func:`stack_full`'s it has no default, so that
-      ``align`` can stay required and in the same position.
+    dtype: as for :func:`aligned_empty`, or ``None`` for the type of
+      ``fill_value``. It has no default.
     align: as for :func:`aligned_empty`.
   """
   if dtype is None:
