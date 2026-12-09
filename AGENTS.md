@@ -28,9 +28,10 @@ types, and atomic-lock primitives shared across RARG codebases.
   `inline="always"` overload over an `@intrinsic`, so the alloca lands in the
   caller's frame; keep it that way.
 - [`host.py`](src/rarg_numba_patterns/host.py): `HostDescription` and
-  `detect_host()`, the SIMD bytes and power-of-two cache sizes of the CPU a
-  kernel runs on. SIMD bytes is the widest vector register the instruction set
-  allows, independent of element type; kernels derive their lane count from it.
+  `detect_host()`, the SIMD bytes, cache line size and power-of-two cache
+  sizes of the CPU a kernel runs on. SIMD bytes is the widest vector register
+  the instruction set allows, independent of element type; kernels derive their
+  lane count from it.
   Scalable vector ISAs (ARM SVE, RISC-V V) have no entry, so those hosts report
   the 16-byte NEON or baseline size.
 - [`sincos.py`](src/rarg_numba_patterns/sincos.py): `sincos(x)`, a branch-free
