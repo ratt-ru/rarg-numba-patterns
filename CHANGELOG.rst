@@ -25,6 +25,8 @@ Added
 Changed
 -------
 
+- ``lock_array_op`` and ``lock_int_op`` are faster when many threads contend for
+  one lock
 - ``cache_line`` comes after ``l2`` in ``HostDescription``, so code that passes
   ``l3`` or ``l3_total`` by position must pass them by keyword instead (:pr:`18`)
 - Kernels whose configuration holds a ``HostDescription`` are compiled again,

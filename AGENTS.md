@@ -69,8 +69,12 @@ types, and atomic-lock primitives shared across RARG codebases.
   `configuration()` to read it in an `@overload`, and `threads()` to set numba's
   thread count around a parallel call.
 - [`concurrency/mutex.py`](src/rarg_numba_patterns/concurrency/mutex.py):
-  `atomic_lock`, `lock_int_op` and `lock_array_op`, cmpxchg-based spinlocks that
-  call the OS yield function (`sched_yield` / `SwitchToThread`). They are
+  `atomic_lock`, `lock_int_op` and `lock_array_op`, test-and-test-and-set
+  spinlocks. A waiter reads the lock with relaxed loads and a CPU spin hint, and
+  after `SPINS_BEFORE_YIELD` reads of a held lock calls the OS yield function
+  (`sched_yield` / `SwitchToThread`) between reads. Keep that budget short:
+  longer spinning measured slower under contention. Time changes with
+  [`scripts/bench_mutex.py`](scripts/bench_mutex.py). They are
   exported from `rarg_numba_patterns.concurrency`, **not** re-exported from the
   top-level package.
 
