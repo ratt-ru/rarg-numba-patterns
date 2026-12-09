@@ -1,4 +1,13 @@
-"""Allocate arrays in jitted code.
+"""Allocate stack arrays in jitted code, and aligned heap arrays anywhere.
+
+:func:`aligned_empty`, :func:`aligned_zeros` and :func:`aligned_full` mirror
+``np.empty``, ``np.zeros`` and ``np.full``, but align the array's data to
+``align`` bytes, normally ``host.cache_line``. numba aligns the arrays it
+allocates to 32 bytes and numpy to 16. They work from Python and from jitted
+code. Use them for heap scratch that vector loops sweep, such as lane buffers. When
+threads each take a slab along a leading axis, make that axis's stride a whole
+number of cache lines too, so every slab starts on a line and no two threads share
+one.
 
 :func:`stack_empty`, :func:`stack_zeros` and :func:`stack_full` mirror
 ``np.empty``, ``np.zeros`` and ``np.full``, but place the array's storage in the
@@ -27,20 +36,37 @@ Each thread of a ``prange`` loop gets its own storage.
 
 from __future__ import annotations
 
+import operator
 from typing import Any
 
+import numpy as np
 from llvmlite import ir
 from numba.core import cgutils, types
 from numba.core.errors import TypingError
-from numba.extending import intrinsic, overload
+from numba.extending import intrinsic, overload, register_jitable
 from numba.np.arrayobj import populate_array
+from numba.np.numpy_support import as_dtype
 
 from rarg_numba_patterns._jit import jit_only
 
-__all__ = ["STACK_ARRAY_MAX_BYTES", "stack_empty", "stack_full", "stack_zeros"]
+__all__ = [
+  "MAX_ALIGN",
+  "STACK_ARRAY_MAX_BYTES",
+  "aligned_empty",
+  "aligned_full",
+  "aligned_zeros",
+  "stack_empty",
+  "stack_full",
+  "stack_zeros",
+]
 
 STACK_ARRAY_MAX_BYTES = 64 * 1024
 """The largest stack array, in bytes. Larger requests raise ``TypingError``."""
+
+MAX_ALIGN = 2**30
+"""The largest ``align`` an aligned heap array takes, in bytes."""
+
+_MAX_NBYTES = np.iinfo(np.intp).max
 
 
 def stack_empty(shape: Any, dtype: Any, align: int | None = None) -> Any:
@@ -81,6 +107,97 @@ def stack_full(
     align: as for :func:`stack_empty`.
   """
   raise jit_only("stack_full")
+
+
+def aligned_empty(shape: Any, dtype: Any, align: int) -> np.ndarray:
+  """Return an uninitialised C-contiguous heap array whose data is aligned to
+  ``align`` bytes.
+
+  Args:
+    shape: an integer, or a tuple of them.
+    dtype: a NumPy scalar type (``np.float32``) or ``np.dtype``; in jitted code,
+      a numeric or boolean one.
+    align: the alignment of the data in bytes, a power of two, usually
+      ``host.cache_line``. Anything smaller than the dtype's natural alignment
+      gives the natural alignment.
+
+  Raises:
+    ValueError: if ``align`` isn't a power of two or is above
+      :data:`MAX_ALIGN`, if a dimension is negative, or if ``shape`` is empty. In
+      jitted code a bad ``align`` raises at run time, even when it is a literal,
+      and an empty ``shape`` is a ``TypingError``.
+  """
+  dtype = np.dtype(dtype)
+  if np.ndim(shape) == 0:
+    shape = (operator.index(shape),)
+  else:
+    shape = tuple(operator.index(d) for d in shape)
+  if not shape:
+    raise ValueError("shape must have at least one dimension")
+  align = operator.index(align)
+  _check_align(align)
+  align = max(align, dtype.alignment)
+  nbytes = _heap_nbytes(shape, dtype.itemsize)
+  raw = np.empty(nbytes + align, np.uint8)
+  offset = -raw.ctypes.data % align
+  return raw[offset : offset + nbytes].view(dtype).reshape(shape)
+
+
+def aligned_zeros(shape: Any, dtype: Any, align: int) -> np.ndarray:
+  """Return an aligned heap array filled with zeros.
+
+  Takes the same arguments as :func:`aligned_empty`.
+  """
+  a = aligned_empty(shape, dtype, align)
+  a[...] = 0
+  return a
+
+
+def aligned_full(shape: Any, fill_value: Any, dtype: Any, align: int) -> np.ndarray:
+  """Return an aligned heap array filled with ``fill_value``.
+
+  Args:
+    shape: as for :func:`aligned_empty`.
+    fill_value: a numeric or boolean scalar, cast to ``dtype``.
+    dtype: as for :func:`aligned_empty`, or ``None`` for the type of
+      ``fill_value``. It has no default.
+    align: as for :func:`aligned_empty`.
+  """
+  if dtype is None:
+    dtype = np.array(fill_value).dtype
+  a = aligned_empty(shape, dtype, align)
+  a[...] = fill_value
+  return a
+
+
+@register_jitable
+def _is_power_of_two(n: int) -> bool:
+  return n >= 1 and not n & (n - 1)
+
+
+@register_jitable
+def _check_align(align: int) -> None:
+  if not _is_power_of_two(align):
+    raise ValueError("align must be a power of two")
+  if align > MAX_ALIGN:
+    raise ValueError("align must be at most 2**30")
+
+
+@register_jitable
+def _heap_nbytes(dims, itemsize):
+  """The size of a C array of ``dims``, checked for negative dimensions and for
+  overflow. As in numpy, the product of the nonzero dimensions must fit, even
+  when a zero dimension makes the array empty."""
+  nbytes, size = itemsize, itemsize
+  for d in dims:
+    if d < 0:
+      raise ValueError("negative dimensions are not allowed")
+    if d != 0:
+      if size > _MAX_NBYTES // d:
+        raise ValueError("array is too big")
+      size *= d
+    nbytes *= d
+  return nbytes
 
 
 def _is_none(ty: Any) -> bool:
@@ -125,7 +242,7 @@ def _resolve_align(align: Any) -> int:
   if not isinstance(align, types.IntegerLiteral):
     raise TypingError(f"align must be an integer literal or None, got {align}")
   value = align.literal_value
-  if value < 1 or value & (value - 1):
+  if not _is_power_of_two(value):
     raise TypingError(f"align must be a power of two, got {value}")
   return value
 
@@ -256,5 +373,124 @@ def _overload_stack_zeros(shape, dtype, align=None):
 def _overload_stack_full(shape, fill_value, dtype=None, align=None):
   def impl(shape, fill_value, dtype=None, align=None):
     return _stack_full(shape, fill_value, dtype, align)
+
+  return impl
+
+
+def _heap_ndim(shape: Any) -> int:
+  if isinstance(shape, types.Integer):
+    return 1
+  if not (
+    isinstance(shape, types.BaseTuple)
+    and all(isinstance(d, types.Integer) for d in shape)
+  ):
+    raise TypingError(f"shape must be an integer or a tuple of them, got {shape}")
+  if len(shape) == 0:
+    raise TypingError("shape must have at least one dimension")
+  return len(shape)
+
+
+@intrinsic
+def _intp_dims(typingctx, shape):
+  """``shape``, an integer or a tuple of integers of any types, as intps."""
+  dims_ty = types.UniTuple(types.intp, _heap_ndim(shape))
+
+  def codegen(context, builder, signature, args):
+    shape_ty = signature.args[0]
+    if isinstance(shape_ty, types.Integer):
+      values, tys = [args[0]], [shape_ty]
+    else:
+      values, tys = cgutils.unpack_tuple(builder, args[0]), list(shape_ty)
+    dims = [context.cast(builder, v, t, types.intp) for v, t in zip(values, tys)]
+    return context.make_tuple(builder, dims_ty, dims)
+
+  return dims_ty(shape), codegen
+
+
+@intrinsic
+def _aligned_alloc(typingctx, dims, dtype, nbytes, align):
+  """An array of shape ``dims`` whose data is a fresh NRT allocation of ``nbytes``
+  aligned to ``align``: numba's own ``np.empty``, with ``align`` in place of 32."""
+  arrty = types.Array(_resolve_dtype(dtype), len(dims), "C")
+
+  def codegen(context, builder, signature, args):
+    shape = cgutils.unpack_tuple(builder, args[0])
+    align = context.cast(builder, args[3], signature.args[3], types.uint32)
+    meminfo = context.nrt.meminfo_alloc_aligned(builder, args[2], align)
+
+    elem = context.get_data_type(arrty.dtype)
+    itemsize = context.get_constant(types.intp, context.get_abi_sizeof(elem))
+    strides, stride = [], itemsize
+    for d in reversed(shape):
+      strides.insert(0, stride)
+      stride = builder.mul(stride, d)
+
+    ary = context.make_array(arrty)(context, builder)
+    populate_array(
+      ary,
+      data=builder.bitcast(
+        context.nrt.meminfo_data(builder, meminfo), elem.as_pointer()
+      ),
+      shape=shape,
+      strides=strides,
+      itemsize=itemsize,
+      meminfo=meminfo,
+    )
+    return ary._getvalue()
+
+  return arrty(dims, dtype, types.intp, align), codegen
+
+
+@overload(aligned_empty)
+def _overload_aligned_empty(shape, dtype, align):
+  _heap_ndim(shape)
+  # A literal align that isn't a power of two can't be a TypingError here: numba
+  # retries the overload with the literal dropped, so _check_align reports it.
+  if not isinstance(align, types.Integer):
+    raise TypingError(f"align must be an integer, got {align}")
+  np_dtype = as_dtype(_resolve_dtype(dtype))
+  itemsize, natural_align = np_dtype.itemsize, np_dtype.alignment
+
+  def impl(shape, dtype, align):
+    _check_align(align)
+    dims = _intp_dims(shape)
+    nbytes = _heap_nbytes(dims, itemsize)
+    return _aligned_alloc(dims, dtype, nbytes, max(align, natural_align))
+
+  return impl
+
+
+@overload(aligned_zeros)
+def _overload_aligned_zeros(shape, dtype, align):
+  def impl(shape, dtype, align):
+    a = aligned_empty(shape, dtype, align)
+    a.fill(0)
+    return a
+
+  return impl
+
+
+@overload(aligned_full)
+def _overload_aligned_full(shape, fill_value, dtype, align):
+  value_type = types.unliteral(fill_value)
+  if not isinstance(value_type, (types.Number, types.Boolean)):
+    raise TypingError(
+      f"fill_value must be a numeric or boolean scalar, got {value_type}"
+    )
+  fill_type = as_dtype(value_type).type if _is_none(dtype) else None
+
+  if fill_type is None:
+
+    def impl(shape, fill_value, dtype, align):
+      a = aligned_empty(shape, dtype, align)
+      a.fill(fill_value)
+      return a
+
+  else:
+
+    def impl(shape, fill_value, dtype, align):
+      a = aligned_empty(shape, fill_type, align)
+      a.fill(fill_value)
+      return a
 
   return impl

@@ -1,7 +1,11 @@
 """General-purpose numba intrinsics and literals patterns"""
 
 from rarg_numba_patterns.allocate import (
+  MAX_ALIGN,
   STACK_ARRAY_MAX_BYTES,
+  aligned_empty,
+  aligned_full,
+  aligned_zeros,
   stack_empty,
   stack_full,
   stack_zeros,
@@ -39,6 +43,7 @@ from rarg_numba_patterns.sincos import (
 )
 
 __all__ = [
+  "MAX_ALIGN",
   "SINCOS_THRESHOLD_F32",
   "SINCOS_THRESHOLD_F64",
   "STACK_ARRAY_MAX_BYTES",
@@ -54,6 +59,9 @@ __all__ = [
   "SchemaLiteral",
   "StringDatumLiteral",
   "accumulate_data",
+  "aligned_empty",
+  "aligned_full",
+  "aligned_zeros",
   "atomic_rmw_intrinsic",
   "configuration",
   "detect_host",
