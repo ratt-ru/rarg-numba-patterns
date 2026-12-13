@@ -127,6 +127,12 @@ def string_datum_literal_to_constant(context, builder, fromty, toty, val):
   return make_string_from_constant(context, builder, toty, fromty.literal_value)
 
 
+@lower_cast(DatumLiteral, types.BaseTuple)
+def tuple_datum_literal_to_constant(context, builder, fromty, toty, val):
+  """Lets a tuple Datum fill a StructRef field, which holds it as a plain tuple"""
+  return context.get_constant_generic(builder, toty, fromty.literal_value)
+
+
 def is_datum_literal(obj, typ):
   """Return True if obj is a DatumLiteral holding a Datum of the given typ"""
   return isinstance(obj, DatumLiteral) and isinstance(obj.literal_value, typ)
