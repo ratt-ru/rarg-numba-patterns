@@ -274,3 +274,14 @@ def test_literal_structref_caching_same_literals(tmp_path):
   assert combined.count(f"data saved to '{tmp_path}") == 1
   assert combined.count(f"data loaded from '{tmp_path}") == 1
   assert combined.count(f"index loaded from '{tmp_path}") == 1
+
+
+def test_a_literal_struct_ref_specialises_on_a_datum_tuple_field():
+  @numba.njit
+  def fn(p):
+    return p.get_value()
+
+  dims = Datum(("time", "antenna_name"))
+  proxy = SimpleLiteralProxy(1.0, dims)
+  assert fn(proxy) == 1.0
+  assert proxy._numba_type_.get_literal("flag") == ("time", "antenna_name")

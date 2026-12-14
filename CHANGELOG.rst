@@ -13,6 +13,8 @@ Unreleased
 Added
 -----
 
+- A ``Datum`` holding a tuple can fill a ``LiteralStructRef`` field, so a
+  StructRef can specialise on a tuple such as an array's dimension names.
 - ``aligned_empty``, ``aligned_zeros`` and ``aligned_full``: heap arrays whose
   data is aligned to ``align`` bytes, normally ``host.cache_line``, from Python
   or jitted code. numba aligns its arrays to 32 bytes and numpy to 16 (:pr:`19`)
